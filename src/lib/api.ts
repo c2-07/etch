@@ -1,157 +1,117 @@
 import type { Entry, User, UserStats } from '../types';
 import { localApi } from './localApi';
 
-type BackendMode = 'unknown' | 'remote' | 'local';
-let backendMode: BackendMode = 'unknown';
-
-class BackendUnavailableError extends Error {
-  constructor() {
-    super('Backend unavailable');
-  }
-}
+type SessionMode = 'remote' | 'local';
+let activeMode: SessionMode = 'remote';
 
 async function remoteRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
-      },
-      ...options,
-    });
-  } catch {
-    throw new BackendUnavailableError();
-  }
+  const res = await fetch(url, {
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
 
   const contentType = res.headers.get('content-type') || '';
-  const isJson = contentType.includes('application/json');
-
-  // On static hosts (like Vercel without a running Express server), /api/* returns
-  // HTML 404/405 or an empty non-JSON body. Detect that and fall back to local storage.
-  if (!isJson) {
-    throw new BackendUnavailableError();
-  }
-
-  const data = await res.json().catch(() => null);
-  if (!data || typeof data !== 'object') {
-    throw new BackendUnavailableError();
-  }
+  const data = contentType.includes('application/json')
+    ? await res.json().catch(() => ({}))
+    : {};
 
   if (!res.ok) {
-    // If we haven't confirmed a live backend yet and get a 404/405/502/503 without an API error message
-    if (
-      backendMode === 'unknown' &&
-      (res.status === 404 || res.status === 405 || res.status === 502 || res.status === 503) &&
-      !('error' in data)
-    ) {
-      throw new BackendUnavailableError();
-    }
-    backendMode = 'remote';
     throw new Error(
-      typeof (data as { error?: unknown }).error === 'string'
-        ? (data as { error: string }).error
+      typeof data?.error === 'string' && data.error
+        ? data.error
         : 'Something went wrong. Please try again.'
     );
   }
 
-  backendMode = 'remote';
   return data as T;
 }
 
-async function withFallback<T>(
-  remoteCall: () => Promise<T>,
-  localCall: () => Promise<T>
-): Promise<T> {
-  if (backendMode === 'local') {
-    return localCall();
-  }
-  try {
-    return await remoteCall();
-  } catch (err) {
-    if (err instanceof BackendUnavailableError) {
-      backendMode = 'local';
-      return localCall();
-    }
-    throw err;
-  }
-}
-
 export const api = {
-  me: () =>
-    withFallback(
-      () => remoteRequest<{ user: User | null; stats?: UserStats }>('/api/auth/me'),
-      () => localApi.me()
-    ),
+  async me(): Promise<{ user: User | null; stats?: UserStats }> {
+    // 1. Check cloud/server account session (Neon Postgres) first
+    try {
+      const res = await remoteRequest<{ user: User | null; stats?: UserStats }>('/api/auth/me');
+      if (res.user) {
+        activeMode = 'remote';
+        return res;
+      }
+    } catch {
+      // Server unavailable or offline; check local guest session below
+    }
 
-  register: (payload: { name: string; email: string; password: string }) =>
-    withFallback(
-      () =>
-        remoteRequest<{ user: User; stats: UserStats }>('/api/auth/register', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
-      () => localApi.register(payload)
-    ),
+    // 2. Fall back to browser-local guest session (for name-only users without login creds)
+    const localRes = await localApi.me();
+    if (localRes.user) {
+      activeMode = 'local';
+      return localRes;
+    }
 
-  login: (payload: { email: string; password: string }) =>
-    withFallback(
-      () =>
-        remoteRequest<{ user: User; stats: UserStats }>('/api/auth/login', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
-      () => localApi.login(payload)
-    ),
+    return { user: null };
+  },
 
-  guestStart: (payload: { name: string }) =>
-    withFallback(
-      () =>
-        remoteRequest<{ user: User; stats: UserStats }>('/api/auth/guest', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
-      () => localApi.guestStart(payload)
-    ),
+  async register(payload: {
+    name: string;
+    email: string;
+    password: string;
+  }): Promise<{ user: User; stats: UserStats }> {
+    const res = await remoteRequest<{ user: User; stats: UserStats }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    await localApi.logout().catch(() => {});
+    activeMode = 'remote';
+    return res;
+  },
 
-  demoLogin: () =>
-    withFallback(
-      () =>
-        remoteRequest<{ user: User; stats: UserStats }>('/api/auth/demo', {
-          method: 'POST',
-        }),
-      () => localApi.demoLogin()
-    ),
+  async login(payload: {
+    email: string;
+    password: string;
+  }): Promise<{ user: User; stats: UserStats }> {
+    const res = await remoteRequest<{ user: User; stats: UserStats }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    await localApi.logout().catch(() => {});
+    activeMode = 'remote';
+    return res;
+  },
 
-  logout: () =>
-    withFallback(
-      () =>
-        remoteRequest<{ ok: boolean }>('/api/auth/logout', {
-          method: 'POST',
-        }),
-      () => localApi.logout()
-    ),
+  // Name-only guests stay instant and private in local browser storage
+  async guestStart(payload: { name: string }): Promise<{ user: User; stats: UserStats }> {
+    const res = await localApi.guestStart(payload);
+    activeMode = 'local';
+    return res;
+  },
+
+  async logout(): Promise<{ ok: boolean }> {
+    if (activeMode === 'remote') {
+      await remoteRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    }
+    await localApi.logout().catch(() => {});
+    activeMode = 'remote';
+    return { ok: true };
+  },
 
   getEntries: () =>
-    withFallback(
-      () => remoteRequest<{ entries: Entry[]; stats: UserStats }>('/api/entries'),
-      () => localApi.getEntries()
-    ),
+    activeMode === 'local'
+      ? localApi.getEntries()
+      : remoteRequest<{ entries: Entry[]; stats: UserStats }>('/api/entries'),
 
   createEntry: (payload: {
     statement: string;
     is_pinned?: boolean;
     incident?: string;
   }) =>
-    withFallback(
-      () =>
-        remoteRequest<{ entry: Entry; stats: UserStats }>('/api/entries', {
+    activeMode === 'local'
+      ? localApi.createEntry(payload)
+      : remoteRequest<{ entry: Entry; stats: UserStats }>('/api/entries', {
           method: 'POST',
           body: JSON.stringify(payload),
         }),
-      () => localApi.createEntry(payload)
-    ),
 
   updateEntry: (
     id: string,
@@ -160,40 +120,32 @@ export const api = {
       is_pinned: boolean;
     }>
   ) =>
-    withFallback(
-      () =>
-        remoteRequest<{ entry: Entry; stats: UserStats }>(`/api/entries/${id}`, {
+    activeMode === 'local'
+      ? localApi.updateEntry(id, payload)
+      : remoteRequest<{ entry: Entry; stats: UserStats }>(`/api/entries/${id}`, {
           method: 'PATCH',
           body: JSON.stringify(payload),
         }),
-      () => localApi.updateEntry(id, payload)
-    ),
 
   deleteEntry: (id: string) =>
-    withFallback(
-      () =>
-        remoteRequest<{ ok: boolean; stats: UserStats }>(`/api/entries/${id}`, {
+    activeMode === 'local'
+      ? localApi.deleteEntry(id)
+      : remoteRequest<{ ok: boolean; stats: UserStats }>(`/api/entries/${id}`, {
           method: 'DELETE',
         }),
-      () => localApi.deleteEntry(id)
-    ),
 
   addIncident: (entryId: string, payload: { story: string }) =>
-    withFallback(
-      () =>
-        remoteRequest<{ entry: Entry; stats: UserStats }>(`/api/entries/${entryId}/incidents`, {
+    activeMode === 'local'
+      ? localApi.addIncident(entryId, payload)
+      : remoteRequest<{ entry: Entry; stats: UserStats }>(`/api/entries/${entryId}/incidents`, {
           method: 'POST',
           body: JSON.stringify(payload),
         }),
-      () => localApi.addIncident(entryId, payload)
-    ),
 
   deleteIncident: (incidentId: string) =>
-    withFallback(
-      () =>
-        remoteRequest<{ entry: Entry; stats: UserStats }>(`/api/incidents/${incidentId}`, {
+    activeMode === 'local'
+      ? localApi.deleteIncident(incidentId)
+      : remoteRequest<{ entry: Entry; stats: UserStats }>(`/api/incidents/${incidentId}`, {
           method: 'DELETE',
         }),
-      () => localApi.deleteIncident(incidentId)
-    ),
 };
