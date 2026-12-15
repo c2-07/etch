@@ -16,6 +16,8 @@ import { MAC_DRAWER, MAC_EASE, MAC_SPRING_SMOOTH } from '../lib/motion';
 
 interface EntryCardProps {
   entry: Entry;
+  showExpandGuide?: boolean;
+  onDismissExpandGuide?: () => void;
   onTogglePin: (entry: Entry) => Promise<void>;
   onEdit: (entry: Entry) => void;
   onDelete: (entry: Entry) => void;
@@ -25,6 +27,8 @@ interface EntryCardProps {
 
 export const EntryCard: React.FC<EntryCardProps> = ({
   entry,
+  showExpandGuide = false,
+  onDismissExpandGuide,
   onTogglePin,
   onEdit,
   onDelete,
@@ -73,6 +77,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
       onClick={() => {
         sound.flip();
         setExpanded((v) => !v);
+        onDismissExpandGuide?.();
       }}
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setSpot((s) => ({ ...s, active: false }))}
@@ -90,6 +95,49 @@ export const EntryCard: React.FC<EntryCardProps> = ({
           background: `radial-gradient(320px circle at ${spot.x}% ${spot.y}%, rgba(194, 120, 3, 0.055), transparent 70%)`,
         }}
       />
+
+      {/* First-visit Vault coach overlay matching Pinned Deck style */}
+      <AnimatePresence>
+        {showExpandGuide && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.28, ease: MAC_EASE }}
+            className="pointer-events-none absolute inset-0 z-30 rounded-2xl bg-[var(--bg-page)]/72 backdrop-blur-[2px] border border-[var(--accent-warm)]/35 px-5 py-4 flex items-center justify-between gap-4"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <motion.div
+                animate={{ y: [0, 3, 0] }}
+                transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                className="h-9 w-9 shrink-0 rounded-xl bg-[var(--bg-surface)]/95 border border-[var(--accent-warm)]/40 flex items-center justify-center text-[var(--accent-warm)] shadow-sm"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </motion.div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  Click card to expand
+                </p>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  Edit, delete, or view attached incidents
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                sound.tick(560);
+                onDismissExpandGuide?.();
+              }}
+              className="pointer-events-auto rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-3.5 py-1 text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+            >
+              Got it
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="relative z-10 p-5 sm:p-6">
         {/* Top Metadata Row: timestamp on left, Pin on far top right */}
