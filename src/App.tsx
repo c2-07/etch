@@ -345,10 +345,10 @@ export function App() {
       {/* Minimal Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)]/80 bg-[var(--bg-page)]/80 backdrop-blur-md">
         <div
-          className={`w-full mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3 ${
+          className={`w-full mx-auto px-6 sm:px-9 h-14 flex items-center justify-between gap-3 ${
             resizingSide ? '' : 'transition-[max-width] duration-150 ease-out'
           }`}
-          style={{ maxWidth: `${contentWidthPx + 96}px` }}
+          style={{ maxWidth: `${contentWidthPx}px` }}
         >
           {/* Brand */}
           <div className="flex items-center gap-2.5 shrink-0">
