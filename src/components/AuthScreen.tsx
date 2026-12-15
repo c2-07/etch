@@ -209,7 +209,7 @@ const HeroCardDemo: React.FC = () => {
       </div>
 
       {/* Quiet caption below demo stack */}
-      <div className="mt-5 flex items-center justify-between px-1 mr-6 text-[11px] text-[var(--text-muted)]/80">
+      <div className="mt-10 flex items-center justify-between px-1 mr-6 text-[11px] text-[var(--text-muted)]/80">
         <span>Click center to flip · Edges to browse</span>
         <span className="font-mono-meta tabular-nums">
           {idx + 1} / {DEMO_CARDS.length}
