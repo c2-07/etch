@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Pin, Globe, Lock, ShieldAlert, CornerDownLeft } from 'lucide-react';
+import { X, Pin, ShieldAlert, CornerDownLeft } from 'lucide-react';
 import type { Category, Entry } from '../types';
 import { CATEGORY_META, EXAMPLE_PROMPTS } from '../lib/constants';
 import { sound } from '../lib/sound';
@@ -14,8 +14,6 @@ interface ComposerModalProps {
     statement: string;
     category: Category | null;
     is_pinned: boolean;
-    is_public: boolean;
-    anonymous: boolean;
     incident?: string;
   }) => Promise<void>;
 }
@@ -30,8 +28,6 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
   const [incidentStory, setIncidentStory] = useState('');
   const [category, setCategory] = useState<Category | null>(null);
   const [isPinned, setIsPinned] = useState(true);
-  const [isPublic, setIsPublic] = useState(false);
-  const [anonymous, setAnonymous] = useState(false);
 
   const [promptIdx, setPromptIdx] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -43,16 +39,12 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
       setStatement(editingEntry.statement);
       setCategory(editingEntry.category);
       setIsPinned(editingEntry.is_pinned);
-      setIsPublic(editingEntry.is_public);
-      setAnonymous(editingEntry.author_alias === 'Anonymous');
       setIncidentStory('');
     } else {
       setStatement('');
       setIncidentStory('');
       setCategory(null);
       setIsPinned(true);
-      setIsPublic(false);
-      setAnonymous(false);
     }
     setError('');
   }, [open, editingEntry]);
@@ -87,8 +79,6 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
         statement: statement.trim(),
         category,
         is_pinned: isPinned,
-        is_public: isPublic,
-        anonymous,
         incident: !editingEntry && incidentStory.trim() ? incidentStory.trim() : undefined,
       });
       sound.anchorComplete();
@@ -215,54 +205,23 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
               )}
 
               {/* Minimal footer actions */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border-hairline)]">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.tick(520);
-                      setIsPinned((v) => !v);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                      isPinned
-                        ? 'border-amber-500/35 bg-amber-500/12 text-amber-800 dark:text-amber-300'
-                        : 'border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                    title="Show on your Home swipe deck"
-                  >
-                    <Pin className={`h-3 w-3 ${isPinned ? 'fill-current' : ''}`} />
-                    {isPinned ? 'Pinned' : 'Pin'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.tick(520);
-                      setIsPublic((v) => !v);
-                    }}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                      isPublic
-                        ? 'border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                        : 'border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                    title={isPublic ? 'Shared to Commons' : 'Private to you'}
-                  >
-                    {isPublic ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                    {isPublic ? 'Commons' : 'Private'}
-                  </button>
-
-                  {isPublic && (
-                    <label className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={anonymous}
-                        onChange={(e) => setAnonymous(e.target.checked)}
-                        className="accent-amber-600 rounded"
-                      />
-                      Anon
-                    </label>
-                  )}
-                </div>
+              <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--border-hairline)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.tick(520);
+                    setIsPinned((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                    isPinned
+                      ? 'border-amber-500/35 bg-amber-500/12 text-amber-800 dark:text-amber-300'
+                      : 'border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                  title="Show on your Home swipe deck"
+                >
+                  <Pin className={`h-3 w-3 ${isPinned ? 'fill-current' : ''}`} />
+                  {isPinned ? 'Pinned to Home' : 'Pin to Home'}
+                </button>
 
                 <motion.button
                   whileTap={{ scale: 0.97 }}

@@ -29,13 +29,7 @@ export interface Entry {
   statement: string;
   category: Category | null;
   is_pinned: boolean;
-  is_public: boolean;
-  author_alias: string | null;
-  adopted_from_id: string | null;
   created_at: string;
   updated_at: string;
   incidents: Incident[];
-  // Commons-only helpers
-  is_mine?: boolean;
-  already_adopted?: boolean;
 }

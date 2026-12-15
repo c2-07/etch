@@ -279,7 +279,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <p className="text-sm text-[var(--text-secondary)] mt-1">
               {mode === 'login'
                 ? 'Sign in to swipe through your pinned thoughts and incidents.'
-                : 'Private by default. Share individual notes only when you choose.'}
+                : 'Your private space for thoughts, lessons, and the moments behind them.'}
             </p>
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">

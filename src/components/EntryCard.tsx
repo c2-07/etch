@@ -6,8 +6,6 @@ import {
   Plus,
   Trash2,
   Pencil,
-  Globe,
-  Lock,
   ShieldAlert,
   Sparkles,
   Clock,
@@ -114,21 +112,8 @@ export const EntryCard: React.FC<EntryCardProps> = ({
               </span>
             )}
 
-            {entry.is_public ? (
-              <span
-                className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]"
-                title={`Shared to Commons as ${entry.author_alias || 'You'}`}
-              >
-                <Globe className="h-3 w-3" /> Commons
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                <Lock className="h-2.5 w-2.5 opacity-70" /> Private
-              </span>
-            )}
-
             <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
-              · {formatIncidentTimestamp(entry.created_at)}
+              {formatIncidentTimestamp(entry.created_at)}
             </span>
           </div>
 

@@ -49,8 +49,6 @@ export const api = {
     statement: string;
     category?: Category | null;
     is_pinned?: boolean;
-    is_public?: boolean;
-    anonymous?: boolean;
     incident?: string;
   }) =>
     request<{ entry: Entry; stats: UserStats }>('/api/entries', {
@@ -64,8 +62,6 @@ export const api = {
       statement: string;
       category: Category | null;
       is_pinned: boolean;
-      is_public: boolean;
-      anonymous: boolean;
     }>
   ) =>
     request<{ entry: Entry; stats: UserStats }>(`/api/entries/${id}`, {
@@ -87,12 +83,5 @@ export const api = {
   deleteIncident: (incidentId: string) =>
     request<{ entry: Entry; stats: UserStats }>(`/api/incidents/${incidentId}`, {
       method: 'DELETE',
-    }),
-
-  getCommons: () => request<{ entries: Entry[] }>('/api/commons'),
-
-  adoptEntry: (id: string) =>
-    request<{ entry: Entry; stats: UserStats }>(`/api/commons/${id}/adopt`, {
-      method: 'POST',
     }),
 };

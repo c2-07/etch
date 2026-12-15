@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Feather,
-  Globe,
   Layers,
   LogOut,
   Moon,
@@ -22,9 +21,8 @@ import { AuthScreen } from './components/AuthScreen';
 import { PinnedSwipeDeck } from './components/PinnedSwipeDeck';
 import { EntryCard } from './components/EntryCard';
 import { ComposerModal } from './components/ComposerModal';
-import { CommonsView } from './components/CommonsView';
 
-type Tab = 'home' | 'vault' | 'commons';
+type Tab = 'home' | 'vault';
 
 interface ToastState {
   id: number;
@@ -38,8 +36,6 @@ export function App() {
   const [authChecked, setAuthChecked] = useState(false);
 
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [commonsEntries, setCommonsEntries] = useState<Entry[]>([]);
-  const [commonsLoading, setCommonsLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<Tab>('home');
   const [categoryFilter, setCategoryFilter] = useState<'all' | Category>('all');
@@ -83,16 +79,6 @@ export function App() {
     setStats(data.stats);
   }, []);
 
-  const loadCommons = useCallback(async () => {
-    setCommonsLoading(true);
-    try {
-      const data = await api.getCommons();
-      setCommonsEntries(data.entries);
-    } finally {
-      setCommonsLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     api
       .me()
@@ -106,12 +92,6 @@ export function App() {
       .catch(() => {})
       .finally(() => setAuthChecked(true));
   }, [loadVault]);
-
-  useEffect(() => {
-    if (user && activeTab === 'commons') {
-      loadCommons();
-    }
-  }, [user, activeTab, loadCommons]);
 
   // Global keyboard shortcut: N to open composer
   useEffect(() => {
@@ -152,8 +132,6 @@ export function App() {
     statement: string;
     category: Category | null;
     is_pinned: boolean;
-    is_public: boolean;
-    anonymous: boolean;
     incident?: string;
   }) => {
     if (payload.id) {
@@ -161,8 +139,6 @@ export function App() {
         statement: payload.statement,
         category: payload.category,
         is_pinned: payload.is_pinned,
-        is_public: payload.is_public,
-        anonymous: payload.anonymous,
       });
       setEntries((prev) => prev.map((e) => (e.id === res.entry.id ? res.entry : e)));
       setStats(res.stats);
@@ -172,8 +148,6 @@ export function App() {
         statement: payload.statement,
         category: payload.category,
         is_pinned: payload.is_pinned,
-        is_public: payload.is_public,
-        anonymous: payload.anonymous,
         incident: payload.incident,
       });
       setEntries((prev) => [res.entry, ...prev]);
@@ -255,16 +229,6 @@ export function App() {
     setStats(res.stats);
   };
 
-  const handleAdopt = async (id: string) => {
-    const res = await api.adoptEntry(id);
-    setEntries((prev) => [res.entry, ...prev]);
-    setStats(res.stats);
-    setCommonsEntries((prev) =>
-      prev.map((e) => (e.id === id ? { ...e, already_adopted: true } : e))
-    );
-    showToast('Adopted and pinned to Home.');
-  };
-
   const pinnedCount = useMemo(() => entries.filter((e) => e.is_pinned).length, [entries]);
 
   const filteredVaultEntries = useMemo(() => {
@@ -318,11 +282,6 @@ export function App() {
       id: 'vault',
       label: 'My Vault',
       icon: <Layers className="h-3.5 w-3.5" />,
-    },
-    {
-      id: 'commons',
-      label: 'Commons',
-      icon: <Globe className="h-3.5 w-3.5" />,
     },
   ];
 
@@ -581,22 +540,6 @@ export function App() {
                   </AnimatePresence>
                 </div>
               )}
-            </motion.div>
-          )}
-
-          {activeTab === 'commons' && (
-            <motion.div
-              key="commons"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2 }}
-            >
-              <CommonsView
-                entries={commonsEntries}
-                loading={commonsLoading}
-                onAdopt={handleAdopt}
-              />
             </motion.div>
           )}
         </AnimatePresence>
