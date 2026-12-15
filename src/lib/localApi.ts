@@ -1,0 +1,411 @@
+import type { Entry, Incident, User, UserStats } from '../types';
+
+const STORAGE_KEY = 'etch_local_db_v1';
+
+interface StoredUser extends User {
+  passwordHash: string;
+}
+
+interface LocalStore {
+  users: StoredUser[];
+  currentUserId: string | null;
+  entries: Entry[];
+}
+
+let memoryStore: LocalStore = {
+  users: [],
+  currentUserId: null,
+  entries: [],
+};
+
+function makeId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefix}_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  }
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
+async function hashSecret(secret: string, salt: string): Promise<string> {
+  const input = `${salt}:${secret}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    const data = new TextEncoder().encode(input);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    const hex = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+    return `${salt}:${hex}`;
+  }
+  // Fallback deterministic hash for non-secure contexts
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${salt}:${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+async function verifySecret(secret: string, stored: string): Promise<boolean> {
+  const [salt] = stored.split(':');
+  if (!salt) return false;
+  const computed = await hashSecret(secret, salt);
+  return computed === stored;
+}
+
+function readStore(): LocalStore {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return memoryStore;
+    const parsed = JSON.parse(raw) as Partial<LocalStore>;
+    memoryStore = {
+      users: Array.isArray(parsed.users) ? parsed.users : [],
+      currentUserId: typeof parsed.currentUserId === 'string' ? parsed.currentUserId : null,
+      entries: Array.isArray(parsed.entries) ? parsed.entries : [],
+    };
+    return memoryStore;
+  } catch {
+    return memoryStore;
+  }
+}
+
+function writeStore(store: LocalStore): void {
+  memoryStore = store;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // ignore storage quota / private mode restrictions
+  }
+}
+
+function toPublicUser(u: StoredUser): User {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    is_guest: u.is_guest,
+    created_at: u.created_at,
+  };
+}
+
+function computeStats(store: LocalStore, userId: string): UserStats {
+  const userEntries = store.entries.filter((e) => e.user_id === userId);
+  return {
+    totalEntries: userEntries.length,
+    pinnedCount: userEntries.filter((e) => e.is_pinned).length,
+    totalIncidents: userEntries.reduce((sum, e) => sum + e.incidents.length, 0),
+  };
+}
+
+function sortEntries(entries: Entry[]): Entry[] {
+  return [...entries].sort((a, b) => {
+    const pinDiff = Number(b.is_pinned) - Number(a.is_pinned);
+    if (pinDiff !== 0) return pinDiff;
+    return b.created_at.localeCompare(a.created_at);
+  });
+}
+
+function seedStarterEntries(userId: string, isGuest: boolean): Entry[] {
+  const now = new Date();
+  const t1 = now.toISOString();
+  const t2 = new Date(now.getTime() - 1000).toISOString();
+  const ent1 = makeId('ent');
+  const ent2 = makeId('ent');
+
+  return [
+    {
+      id: ent1,
+      user_id: userId,
+      statement: 'Be good at what you do.',
+      is_pinned: true,
+      created_at: t1,
+      updated_at: t1,
+      incidents: [
+        {
+          id: makeId('inc'),
+          entry_id: ent1,
+          title: '',
+          story: isGuest
+            ? 'Generic advice only sticks once you attach the exact moment in your own life that proved it true. Click + Add Etch anytime to save your own.'
+            : 'Generic advice only sticks once you attach the exact moment in your own life that proved it true. Edit this card or add your own thoughts anytime.',
+          happened_on: t1,
+          is_origin: true,
+          created_at: t1,
+        },
+      ],
+    },
+    {
+      id: ent2,
+      user_id: userId,
+      statement: 'Never send a sharp reply when you are tired or hungry.',
+      is_pinned: true,
+      created_at: t2,
+      updated_at: t2,
+      incidents: [
+        {
+          id: makeId('inc'),
+          entry_id: ent2,
+          title: '',
+          story:
+            'Sleep on anything that makes your chest tighten — it almost always reads differently over morning coffee.',
+          happened_on: t2,
+          is_origin: true,
+          created_at: t2,
+        },
+      ],
+    },
+  ];
+}
+
+function requireCurrentUser(store: LocalStore): StoredUser {
+  const user = store.users.find((u) => u.id === store.currentUserId);
+  if (!user) {
+    throw new Error('Please sign in to continue.');
+  }
+  return user;
+}
+
+export const localApi = {
+  async me(): Promise<{ user: User | null; stats?: UserStats }> {
+    const store = readStore();
+    const user = store.users.find((u) => u.id === store.currentUserId);
+    if (!user) return { user: null };
+    return { user: toPublicUser(user), stats: computeStats(store, user.id) };
+  },
+
+  async register(payload: {
+    name: string;
+    email: string;
+    password: string;
+  }): Promise<{ user: User; stats: UserStats }> {
+    const name = payload.name.trim();
+    const email = payload.email.trim().toLowerCase();
+    const password = payload.password;
+
+    if (name.length < 2) {
+      throw new Error('Please enter your name (at least 2 characters).');
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error('Please enter a valid email address.');
+    }
+    if (password.length < 6) {
+      throw new Error('Password must be at least 6 characters.');
+    }
+
+    const store = readStore();
+    if (store.users.some((u) => u.email === email)) {
+      throw new Error('An account with this email already exists.');
+    }
+
+    const id = makeId('usr');
+    const now = new Date().toISOString();
+    const passwordHash = await hashSecret(password, makeId('salt'));
+    const newUser: StoredUser = {
+      id,
+      name,
+      email,
+      is_guest: false,
+      created_at: now,
+      passwordHash,
+    };
+
+    store.users.push(newUser);
+    store.entries.unshift(...seedStarterEntries(id, false));
+    store.currentUserId = id;
+    writeStore(store);
+
+    return { user: toPublicUser(newUser), stats: computeStats(store, id) };
+  },
+
+  async login(payload: {
+    email: string;
+    password: string;
+  }): Promise<{ user: User; stats: UserStats }> {
+    const email = payload.email.trim().toLowerCase();
+    const store = readStore();
+    const found = store.users.find((u) => u.email === email);
+    if (!found || !(await verifySecret(payload.password, found.passwordHash))) {
+      throw new Error('Invalid email or password.');
+    }
+    store.currentUserId = found.id;
+    writeStore(store);
+    return { user: toPublicUser(found), stats: computeStats(store, found.id) };
+  },
+
+  async guestStart(payload: { name: string }): Promise<{ user: User; stats: UserStats }> {
+    const name = payload.name.trim();
+    if (name.length < 1) {
+      throw new Error('Please enter your name.');
+    }
+
+    const store = readStore();
+    const id = makeId('usr');
+    const now = new Date().toISOString();
+    const newUser: StoredUser = {
+      id,
+      name,
+      email: `guest_${id}@local.etch`,
+      is_guest: true,
+      created_at: now,
+      passwordHash: '',
+    };
+
+    store.users.push(newUser);
+    store.entries.unshift(...seedStarterEntries(id, true));
+    store.currentUserId = id;
+    writeStore(store);
+
+    return { user: toPublicUser(newUser), stats: computeStats(store, id) };
+  },
+
+  async demoLogin(): Promise<{ user: User; stats: UserStats }> {
+    return this.guestStart({ name: 'Aarav' });
+  },
+
+  async logout(): Promise<{ ok: boolean }> {
+    const store = readStore();
+    store.currentUserId = null;
+    writeStore(store);
+    return { ok: true };
+  },
+
+  async getEntries(): Promise<{ entries: Entry[]; stats: UserStats }> {
+    const store = readStore();
+    const user = requireCurrentUser(store);
+    const entries = sortEntries(store.entries.filter((e) => e.user_id === user.id));
+    return { entries, stats: computeStats(store, user.id) };
+  },
+
+  async createEntry(payload: {
+    statement: string;
+    is_pinned?: boolean;
+    incident?: string;
+  }): Promise<{ entry: Entry; stats: UserStats }> {
+    const statement = payload.statement.trim();
+    if (statement.length < 2) {
+      throw new Error('Write what you want to remember.');
+    }
+
+    const store = readStore();
+    const user = requireCurrentUser(store);
+    const now = new Date().toISOString();
+    const entryId = makeId('ent');
+    const incidentStory = (payload.incident || '').trim();
+
+    const incidents: Incident[] = incidentStory
+      ? [
+          {
+            id: makeId('inc'),
+            entry_id: entryId,
+            title: '',
+            story: incidentStory,
+            happened_on: now,
+            is_origin: true,
+            created_at: now,
+          },
+        ]
+      : [];
+
+    const entry: Entry = {
+      id: entryId,
+      user_id: user.id,
+      statement,
+      is_pinned: payload.is_pinned !== undefined ? Boolean(payload.is_pinned) : true,
+      created_at: now,
+      updated_at: now,
+      incidents,
+    };
+
+    store.entries.unshift(entry);
+    writeStore(store);
+
+    return { entry, stats: computeStats(store, user.id) };
+  },
+
+  async updateEntry(
+    id: string,
+    payload: Partial<{ statement: string; is_pinned: boolean }>
+  ): Promise<{ entry: Entry; stats: UserStats }> {
+    const store = readStore();
+    const user = requireCurrentUser(store);
+    const entry = store.entries.find((e) => e.id === id && e.user_id === user.id);
+    if (!entry) {
+      throw new Error('Entry not found.');
+    }
+
+    if (payload.statement !== undefined) {
+      const trimmed = payload.statement.trim();
+      if (trimmed.length < 2) {
+        throw new Error('Statement cannot be empty.');
+      }
+      entry.statement = trimmed;
+    }
+    if (payload.is_pinned !== undefined) {
+      entry.is_pinned = Boolean(payload.is_pinned);
+    }
+    entry.updated_at = new Date().toISOString();
+
+    writeStore(store);
+    return { entry: { ...entry, incidents: [...entry.incidents] }, stats: computeStats(store, user.id) };
+  },
+
+  async deleteEntry(id: string): Promise<{ ok: boolean; stats: UserStats }> {
+    const store = readStore();
+    const user = requireCurrentUser(store);
+    const before = store.entries.length;
+    store.entries = store.entries.filter((e) => !(e.id === id && e.user_id === user.id));
+    if (store.entries.length === before) {
+      throw new Error('Entry not found.');
+    }
+    writeStore(store);
+    return { ok: true, stats: computeStats(store, user.id) };
+  },
+
+  async addIncident(
+    entryId: string,
+    payload: { story: string }
+  ): Promise<{ entry: Entry; stats: UserStats }> {
+    const story = payload.story.trim();
+    if (story.length < 2) {
+      throw new Error('Write what happened.');
+    }
+
+    const store = readStore();
+    const user = requireCurrentUser(store);
+    const entry = store.entries.find((e) => e.id === entryId && e.user_id === user.id);
+    if (!entry) {
+      throw new Error('Entry not found.');
+    }
+
+    const now = new Date().toISOString();
+    const incident: Incident = {
+      id: makeId('inc'),
+      entry_id: entry.id,
+      title: '',
+      story,
+      happened_on: now,
+      is_origin: entry.incidents.length === 0,
+      created_at: now,
+    };
+
+    entry.incidents.push(incident);
+    entry.updated_at = now;
+    writeStore(store);
+
+    return { entry: { ...entry, incidents: [...entry.incidents] }, stats: computeStats(store, user.id) };
+  },
+
+  async deleteIncident(incidentId: string): Promise<{ entry: Entry; stats: UserStats }> {
+    const store = readStore();
+    const user = requireCurrentUser(store);
+    const entry = store.entries.find(
+      (e) => e.user_id === user.id && e.incidents.some((inc) => inc.id === incidentId)
+    );
+    if (!entry) {
+      throw new Error('Incident not found.');
+    }
+
+    entry.incidents = entry.incidents.filter((inc) => inc.id !== incidentId);
+    writeStore(store);
+
+    return { entry: { ...entry, incidents: [...entry.incidents] }, stats: computeStats(store, user.id) };
+  },
+};
