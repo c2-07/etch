@@ -287,7 +287,7 @@ export function App() {
   ];
 
   return (
-    <div className="min-h-screen paper-grain flex flex-col">
+    <div className="min-h-screen paper-grain flex flex-col overflow-x-clip">
       {/* Sticky Glassmorphic Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-page)]/85 backdrop-blur-md">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
