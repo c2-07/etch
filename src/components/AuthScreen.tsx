@@ -233,7 +233,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [demoLoading, setDemoLoading] = useState(false);
   const [wordIdx, setWordIdx] = useState(0);
 
   useEffect(() => {
@@ -286,20 +285,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       triggerError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleDemo = async () => {
-    setError('');
-    setDemoLoading(true);
-    try {
-      const data = await api.demoLogin();
-      sound.anchorComplete();
-      onAuthenticated(data.user, data.stats);
-    } catch (err) {
-      triggerError(err instanceof Error ? err.message : 'Demo login unavailable.');
-    } finally {
-      setDemoLoading(false);
     }
   };
 
@@ -406,31 +391,25 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </p>
             </div>
 
-            {/* Clean Focus Entry Card */}
-            <div className="surface-float rounded-3xl p-5 sm:p-6">
+            {/* Minimal Inline Entry (no heavy card wrapper, no Demo button) */}
+            <div className="mt-6">
               <AnimatePresence mode="wait" initial={false}>
                 {view === 'guest' ? (
                   <motion.div
                     key="guest-view"
-                    initial={{ opacity: 0, y: 8 }}
+                    initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.24, ease: MAC_EASE }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: MAC_EASE }}
                   >
                     <motion.form
                       key={shakeKey}
                       animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
                       transition={{ duration: 0.34 }}
                       onSubmit={handleGuestSubmit}
-                      className="space-y-3.5"
+                      className="space-y-2.5"
                     >
-                      <div>
-                        <label
-                          htmlFor="guest-name"
-                          className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
-                        >
-                          What should we call you?
-                        </label>
+                      <div className="flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 p-1.5 pl-4 focus-within:border-[var(--accent-warm)] transition-colors shadow-2xs">
                         <input
                           id="guest-name"
                           autoFocus
@@ -439,28 +418,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           value={name}
                           onChange={(e) => setName(e.target.value)}
                           placeholder="Your name"
-                          className="w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2.5 font-serif-editorial text-2xl text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/55 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                          aria-label="Your name"
+                          className="flex-1 min-w-0 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none py-1"
                         />
+                        <motion.button
+                          whileTap={{ scale: 0.97 }}
+                          disabled={loading}
+                          type="submit"
+                          className="shrink-0 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <span>{loading ? 'Opening…' : 'Begin'}</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </motion.button>
                       </div>
 
                       {error && (
-                        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                        <div className="px-3 text-xs text-rose-600 dark:text-rose-400">
                           {error}
                         </div>
                       )}
-
-                      <motion.button
-                        whileTap={{ scale: 0.985 }}
-                        disabled={loading}
-                        type="submit"
-                        className="w-full rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] py-2.5 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                      >
-                        <span>{loading ? 'Opening…' : 'Begin'}</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </motion.button>
                     </motion.form>
 
-                    <div className="mt-4 pt-3.5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs">
+                    <div className="mt-3 pl-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -468,71 +447,64 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           setError('');
                           setView('account');
                         }}
-                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                        className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                       >
-                        Sign in / Account
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={demoLoading}
-                        onClick={handleDemo}
-                        className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        <Sparkles className="h-3 w-3 text-[var(--accent-warm)]" />
-                        <span>{demoLoading ? 'Opening…' : 'Demo'}</span>
+                        Sign in or create an account
                       </button>
                     </div>
                   </motion.div>
                 ) : (
                   <motion.div
                     key="account-view"
-                    initial={{ opacity: 0, y: 8 }}
+                    initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.24, ease: MAC_EASE }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: MAC_EASE }}
+                    className="space-y-3"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sound.tick(480);
-                        setError('');
-                        setView('guest');
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors mb-3.5 cursor-pointer"
-                    >
-                      <ArrowLeft className="h-3 w-3" /> Just use my name
-                    </button>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.tick(480);
+                          setError('');
+                          setView('guest');
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        <ArrowLeft className="h-3 w-3" /> Back
+                      </button>
 
-                    <div className="relative grid grid-cols-2 p-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] mb-4">
-                      {(['login', 'register'] as const).map((tab) => {
-                        const active = accountMode === tab;
-                        return (
-                          <button
-                            key={tab}
-                            type="button"
-                            onClick={() => {
-                              sound.tick(520);
-                              setAccountMode(tab);
-                              setError('');
-                            }}
-                            className={`relative z-10 isolate py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer ${
-                              active
-                                ? 'text-[var(--text-primary)]'
-                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                            }`}
-                          >
-                            {active && (
-                              <motion.div
-                                layoutId="auth-tab-pill"
-                                transition={MAC_SPRING_CONTROL}
-                                className="absolute inset-0 rounded-full bg-[var(--bg-surface)] shadow-2xs border border-[var(--border-hairline)] -z-10"
-                              />
-                            )}
-                            {tab === 'login' ? 'Sign In' : 'Create Account'}
-                          </button>
-                        );
-                      })}
+                      <div className="relative inline-flex p-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
+                        {(['login', 'register'] as const).map((tab) => {
+                          const active = accountMode === tab;
+                          return (
+                            <button
+                              key={tab}
+                              type="button"
+                              onClick={() => {
+                                sound.tick(520);
+                                setAccountMode(tab);
+                                setError('');
+                              }}
+                              className={`relative z-10 isolate px-3 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer ${
+                                active
+                                  ? 'text-[var(--text-primary)]'
+                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              {active && (
+                                <motion.div
+                                  layoutId="auth-tab-pill"
+                                  transition={MAC_SPRING_CONTROL}
+                                  className="absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] -z-10"
+                                />
+                              )}
+                              {tab === 'login' ? 'Sign In' : 'Sign Up'}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <motion.form
@@ -540,7 +512,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
                       transition={{ duration: 0.34 }}
                       onSubmit={handleAccountSubmit}
-                      className="space-y-3"
+                      className="space-y-2.5"
                     >
                       <AnimatePresence initial={false}>
                         {accountMode === 'register' && (
@@ -548,104 +520,89 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             initial={{ opacity: 0, height: 0 }}
                             animate={{ opacity: 1, height: 'auto' }}
                             exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.24, ease: MAC_EASE }}
+                            transition={{ duration: 0.22, ease: MAC_EASE }}
                             className="overflow-hidden"
                           >
-                            <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
-                              Name
-                            </label>
                             <input
                               type="text"
                               required
                               value={name}
                               onChange={(e) => setName(e.target.value)}
                               placeholder="Your name"
-                              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
+                              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
                             />
                           </motion.div>
                         )}
                       </AnimatePresence>
 
-                      <div>
-                        <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
-                          Email
-                        </label>
-                        <input
-                          type="email"
-                          required
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="you@example.com"
-                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
-                        />
-                      </div>
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="Email"
+                        className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                      />
 
-                      <div>
-                        <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
-                          Password
-                        </label>
+                      <div className="flex items-center gap-2">
                         <input
                           type="password"
                           required
                           minLength={6}
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          placeholder={
-                            accountMode === 'register' ? 'At least 6 characters' : '••••••••'
-                          }
-                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
+                          placeholder={accountMode === 'register' ? 'Password (6+ chars)' : 'Password'}
+                          className="flex-1 min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
                         />
 
-                        {accountMode === 'register' && password.length > 0 && (
-                          <div className="mt-2 flex items-center gap-1.5">
-                            {[1, 2, 3].map((lvl) => (
-                              <div
-                                key={lvl}
-                                className={`h-1 flex-1 rounded-full transition-colors ${
-                                  passwordStrength >= lvl
-                                    ? passwordStrength === 1
-                                      ? 'bg-rose-500'
-                                      : passwordStrength === 2
-                                        ? 'bg-amber-500'
-                                        : 'bg-emerald-500'
-                                    : 'bg-[var(--border-hairline)]'
-                                }`}
-                              />
-                            ))}
-                            <span className="text-[10px] font-mono-meta text-[var(--text-muted)] ml-1">
-                              {passwordStrength === 1
-                                ? 'Short'
-                                : passwordStrength === 2
-                                  ? 'Good'
-                                  : 'Strong'}
-                            </span>
-                          </div>
-                        )}
+                        <motion.button
+                          whileTap={{ scale: 0.97 }}
+                          disabled={loading}
+                          type="submit"
+                          className="shrink-0 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <span>
+                            {loading
+                              ? '…'
+                              : accountMode === 'login'
+                                ? 'Sign In'
+                                : 'Create'}
+                          </span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </motion.button>
                       </div>
 
-                      {error && (
-                        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-                          {error}
+                      {accountMode === 'register' && password.length > 0 && (
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          {[1, 2, 3].map((lvl) => (
+                            <div
+                              key={lvl}
+                              className={`h-1 flex-1 rounded-full transition-colors ${
+                                passwordStrength >= lvl
+                                  ? passwordStrength === 1
+                                    ? 'bg-rose-500'
+                                    : passwordStrength === 2
+                                      ? 'bg-amber-500'
+                                      : 'bg-emerald-500'
+                                  : 'bg-[var(--border-hairline)]'
+                              }`}
+                            />
+                          ))}
+                          <span className="text-[10px] font-mono-meta text-[var(--text-muted)] ml-1">
+                            {passwordStrength === 1
+                              ? 'Short'
+                              : passwordStrength === 2
+                                ? 'Good'
+                                : 'Strong'}
+                          </span>
                         </div>
                       )}
 
-                      <motion.button
-                        whileTap={{ scale: 0.985 }}
-                        disabled={loading}
-                        type="submit"
-                        className="w-full mt-1 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] py-2.5 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-                      >
-                        <span>
-                          {loading
-                            ? accountMode === 'login'
-                              ? 'Signing in…'
-                              : 'Creating account…'
-                            : accountMode === 'login'
-                              ? 'Sign In'
-                              : 'Create Account'}
-                        </span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </motion.button>
+                      {error && (
+                        <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
+                          {error}
+                        </div>
+                      )}
                     </motion.form>
                   </motion.div>
                 )}
