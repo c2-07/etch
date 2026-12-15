@@ -42,24 +42,47 @@ export function App() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
 
-  const [dark, setDark] = useState<boolean>(() => {
+  const [themeOverride, setThemeOverride] = useState<'dark' | 'light' | null>(() => {
     try {
-      return localStorage.getItem('etch_theme') === 'dark';
+      const saved = localStorage.getItem('etch_theme');
+      return saved === 'dark' || saved === 'light' ? saved : null;
     } catch {
-      return false;
+      return null;
     }
   });
+
+  const [systemDark, setSystemDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  const dark = themeOverride !== null ? themeOverride === 'dark' : systemDark;
+
+  const toggleTheme = useCallback(() => {
+    const next: 'dark' | 'light' = dark ? 'light' : 'dark';
+    setThemeOverride(next);
+    try {
+      localStorage.setItem('etch_theme', next);
+    } catch {
+      // ignore
+    }
+  }, [dark]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    setSystemDark(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   const [toast, setToast] = useState<ToastState | null>(null);
   const pendingDeleteRef = useRef<{ entry: Entry; timer: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
-    try {
-      localStorage.setItem('etch_theme', dark ? 'dark' : 'light');
-    } catch {
-      // ignore
-    }
   }, [dark]);
 
   const showToast = useCallback((message: string, undoAction?: () => void) => {
@@ -267,7 +290,7 @@ export function App() {
         <AuthScreen
           onAuthenticated={handleAuthenticated}
           dark={dark}
-          onToggleTheme={() => setDark((d) => !d)}
+          onToggleTheme={toggleTheme}
         />
       </div>
     );
@@ -306,7 +329,7 @@ export function App() {
               type="button"
               onClick={() => {
                 sound.tick(560);
-                setDark((d) => !d);
+                toggleTheme();
               }}
               className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
               title="Switch theme"
