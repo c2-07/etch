@@ -126,8 +126,8 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       const len = Math.max(1, el.getTotalLength());
       const startPt = el.getPointAtLength(0);
       const endPt = el.getPointAtLength(len);
-      // Natural writing speed scaled by user speed multiplier
-      const baseDur = s.isDot ? 70 : Math.min(360, Math.max(120, len * 3.1));
+      // Natural continuous writing speed scaled cleanly by stroke length
+      const baseDur = s.isDot ? 75 : Math.min(2800, Math.max(140, len * 2.65));
       const baseLift = idx === 0 ? 220 : s.liftMs ?? 24;
       segments.push({
         el,
@@ -320,21 +320,21 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
             {/* Faint archival pencil watermark of the user's real cursive paths */}
             <g
               stroke="var(--text-muted)"
-              strokeOpacity="0.22"
-              strokeWidth="2.1"
+              strokeOpacity="0.2"
+              strokeWidth="1.75"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
               {signature.strokes.map((s, idx) => (
                 <path key={`guide-${idx}`} d={s.d} />
               ))}
-              <path d={signature.flourishD} strokeOpacity="0.16" strokeWidth="1.4" />
+              <path d={signature.flourishD} strokeOpacity="0.15" strokeWidth="1.25" />
             </g>
 
             {/* Live Ink Strokes — drawn directly from the quill nib tip */}
             <g
               stroke="var(--text-primary)"
-              strokeWidth="2.35"
+              strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
