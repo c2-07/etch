@@ -20,6 +20,7 @@ import { EntryCard } from './components/EntryCard';
 import { ComposerModal } from './components/ComposerModal';
 import { SignatureFooter } from './components/SignatureFooter';
 import { QuillMark } from './components/QuillMark';
+import { GitHubLink } from './components/GitHubLink';
 
 type Tab = 'home' | 'vault';
 
@@ -325,6 +326,7 @@ export function App() {
 
           {/* Right Utility Controls */}
           <div className="flex items-center gap-1 shrink-0">
+            <GitHubLink />
             <button
               type="button"
               onClick={() => {

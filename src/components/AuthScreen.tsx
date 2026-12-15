@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Clock,
+  Lock,
   Moon,
   Sparkles,
   Sun,
@@ -13,6 +14,7 @@ import { sound } from '../lib/sound';
 import { MAC_EASE, MAC_SHEET, MAC_SPRING_CONTROL } from '../lib/motion';
 import type { User, UserStats } from '../types';
 import { QuillMark } from './QuillMark';
+import { GitHubLink } from './GitHubLink';
 import { AutoFitQuote, FannedCardDeck, type DeckItem } from './FannedCardDeck';
 
 interface AuthScreenProps {
@@ -229,18 +231,21 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              sound.tick(560);
-              onToggleTheme();
-            }}
-            className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-            title="Switch theme"
-            aria-label="Switch theme"
-          >
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
+          <div className="flex items-center gap-1">
+            <GitHubLink />
+            <button
+              type="button"
+              onClick={() => {
+                sound.tick(560);
+                onToggleTheme();
+              }}
+              className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+              title="Switch theme"
+              aria-label="Switch theme"
+            >
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -519,6 +524,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              {/* Quiet end-to-end encryption assurance */}
+              <div className="mt-5 pt-4 border-t border-[var(--border-hairline)]/60 flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                <Lock className="h-3 w-3 text-[var(--accent-warm)] shrink-0" />
+                <span>Everything you write is end-to-end encrypted.</span>
+              </div>
             </div>
           </motion.div>
         </div>
