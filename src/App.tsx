@@ -406,9 +406,14 @@ export function App() {
                         searchInputRef.current?.blur();
                       }
                     }}
-                    placeholder='"/" to search'
-                    className="w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-3.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
+                    placeholder="Search"
+                    className="w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-9 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
                   />
+                  {!searchQuery && (
+                    <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono-meta text-[10px] leading-none text-[var(--text-muted)] border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/80 rounded px-1.5 py-0.5">
+                      /
+                    </kbd>
+                  )}
                 </div>
               </div>
 
