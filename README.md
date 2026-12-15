@@ -6,7 +6,7 @@
 
 A minimal personal manual for keeping thoughts, habits, lessons, and boundaries anchored to the real incidents that proved them true.
 
-[Live Demo](https://etch-red.vercel.app)
+[etch](https://etch-red.vercel.app)
 
 </div>
 
