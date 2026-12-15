@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildCursiveSignature } from '../lib/cursiveStrokes';
+import { sound } from '../lib/sound';
 
 interface SignatureFooterProps {
   userName: string;
@@ -20,6 +21,25 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
 
   const [isWriting, setIsWriting] = useState(false);
   const [hasSigned, setHasSigned] = useState(false);
+  const [speed, setSpeed] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('etch_sign_speed'));
+      if (!Number.isNaN(saved) && saved >= 0.5 && saved <= 2.5) {
+        return Math.round(saved * 4) / 4;
+      }
+    } catch {
+      // ignore
+    }
+    return 1.0;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('etch_sign_speed', String(speed));
+    } catch {
+      // ignore
+    }
+  }, [speed]);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const strokeRefs = useRef<(SVGPathElement | null)[]>([]);
@@ -96,7 +116,8 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, resetInk, placeQuillAt, restPos]);
 
-  const startWriting = useCallback(() => {
+  const startWriting = useCallback((speedOverride?: number) => {
+    const activeSpeed = speedOverride ?? speed;
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -124,15 +145,16 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       const len = Math.max(1, el.getTotalLength());
       const startPt = el.getPointAtLength(0);
       const endPt = el.getPointAtLength(len);
-      // Natural writing speed: ~240 SVG units/sec with minimum duration for tiny dots
-      const durationMs = s.isDot ? 70 : Math.min(360, Math.max(120, len * 3.1));
+      // Natural writing speed scaled by user speed multiplier
+      const baseDur = s.isDot ? 70 : Math.min(360, Math.max(120, len * 3.1));
+      const baseLift = idx === 0 ? 220 : s.liftMs ?? 24;
       segments.push({
         el,
         len,
         startPt,
         endPt,
-        durationMs,
-        liftMs: idx === 0 ? 220 : s.liftMs ?? 24,
+        durationMs: baseDur / activeSpeed,
+        liftMs: baseLift / activeSpeed,
         isDot: Boolean(s.isDot),
       });
     });
@@ -145,8 +167,8 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
         len,
         startPt: fEl.getPointAtLength(0),
         endPt: fEl.getPointAtLength(len),
-        durationMs: Math.min(460, Math.max(260, len * 1.9)),
-        liftMs: 110,
+        durationMs: Math.min(460, Math.max(260, len * 1.9)) / activeSpeed,
+        liftMs: 110 / activeSpeed,
         isDot: false,
       });
     }
@@ -181,7 +203,10 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
 
     segments.forEach((seg, idx) => {
       const dist = Math.hypot(seg.startPt.x - prevX, seg.startPt.y - prevY);
-      const moveDur = idx === 0 ? 250 : Math.min(180, Math.max(seg.liftMs, dist * 0.85));
+      const moveDur =
+        idx === 0
+          ? 250 / activeSpeed
+          : Math.min(180 / activeSpeed, Math.max(seg.liftMs, (dist * 0.85) / activeSpeed));
 
       if (moveDur > 8 && dist > 1.5) {
         phases.push({
@@ -212,7 +237,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     });
 
     // Final settle back to resting spot right after signature
-    const settleDur = 240;
+    const settleDur = 240 / activeSpeed;
     phases.push({
       kind: 'move',
       fromX: prevX,
@@ -280,7 +305,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [signature, resetInk, placeQuillAt, restPos]);
+  }, [signature, resetInk, placeQuillAt, restPos, speed]);
 
   const handleMouseEnter = () => {
     startWriting();
@@ -461,6 +486,59 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
           </>
         )}
       </p>
+
+      {/* Stepped Writing Speed Slider with discrete detents */}
+      <div className="mt-3 flex items-center gap-2.5 px-3 py-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70">
+        <span className="font-mono-meta text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+          Speed
+        </span>
+        <div className="relative flex items-center w-28">
+          {/* Subtle discrete detent tick marks */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-[5px] flex items-center justify-between"
+          >
+            {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5].map((tick) => (
+              <span
+                key={tick}
+                className={`w-px rounded-full ${
+                  tick === 1 ? 'h-2.5 bg-[var(--text-muted)]/70' : 'h-1.5 bg-[var(--border-strong)]'
+                }`}
+              />
+            ))}
+          </div>
+          <input
+            type="range"
+            min={0.5}
+            max={2.5}
+            step={0.25}
+            value={speed}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              if (next !== speed) {
+                sound.tick(440 + next * 90);
+                setSpeed(next);
+              }
+            }}
+            onPointerUp={(e) => startWriting(Number((e.target as HTMLInputElement).value))}
+            onKeyUp={(e) => startWriting(Number((e.target as HTMLInputElement).value))}
+            aria-label="Signature animation speed"
+            className="mac-slider relative z-10 w-full"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            sound.tick(530);
+            setSpeed(1.0);
+            startWriting(1.0);
+          }}
+          title="Click to reset to 1x"
+          className="font-mono-meta text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums w-9 text-right cursor-pointer"
+        >
+          {Number(speed.toFixed(2))}×
+        </button>
+      </div>
     </footer>
   );
 };
