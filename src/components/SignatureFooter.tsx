@@ -307,10 +307,6 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     rafRef.current = requestAnimationFrame(tick);
   }, [signature, resetInk, placeQuillAt, restPos, speed]);
 
-  const handleMouseEnter = () => {
-    startWriting();
-  };
-
   const handleClick = () => {
     startWriting();
   };
@@ -321,7 +317,6 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     <footer className="mt-16 pt-10 pb-8 border-t border-[var(--border-hairline)]/60 flex flex-col items-center justify-center select-none">
       <button
         type="button"
-        onMouseEnter={handleMouseEnter}
         onClick={handleClick}
         aria-label={`Write ${displayName}'s signature`}
         className="group relative inline-flex items-center px-6 py-4 rounded-3xl cursor-pointer focus:outline-none"
@@ -476,12 +471,12 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
           'Signing…'
         ) : hasSigned ? (
           <>
-            <span className="hidden sm:inline">Hover to sign again</span>
+            <span className="hidden sm:inline">Click to sign again</span>
             <span className="sm:hidden">Tap to sign again</span>
           </>
         ) : (
           <>
-            <span className="hidden sm:inline">Hover to sign</span>
+            <span className="hidden sm:inline">Click to sign</span>
             <span className="sm:hidden">Tap to sign</span>
           </>
         )}
