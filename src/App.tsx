@@ -315,7 +315,7 @@ export function App() {
     <div className="min-h-screen paper-grain flex flex-col overflow-x-clip">
       {/* Minimal Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)]/80 bg-[var(--bg-page)]/80 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+        <div className="w-full px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Brand */}
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="h-7 w-7 rounded-lg bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] flex items-center justify-center shadow-xs shrink-0">
