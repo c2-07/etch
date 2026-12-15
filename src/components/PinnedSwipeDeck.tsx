@@ -28,7 +28,7 @@ import { MAC_EASE, MAC_FLIP, MAC_SPRING_SMOOTH } from '../lib/motion';
 
 interface PinnedSwipeDeckProps {
   entries: Entry[];
-  contentScale?: number;
+  maxWidthPx?: number;
   onUnpin: (entry: Entry) => Promise<void>;
   onOpenComposer: () => void;
   onJumpToVault: () => void;
@@ -278,7 +278,7 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
 
 export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
   entries,
-  contentScale = 1,
+  maxWidthPx = 576,
   onUnpin,
   onOpenComposer,
   onJumpToVault,
@@ -287,8 +287,8 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
 
-  const deckMaxWidth = Math.round(576 * contentScale);
-  const deckHeight = Math.round(400 * (0.8 + 0.2 * contentScale));
+  const deckMaxWidth = maxWidthPx;
+  const deckHeight = Math.round(Math.min(420, Math.max(340, 320 + (maxWidthPx - 360) * 0.28)));
 
   const safeIndex = pinned.length > 0 ? index % pinned.length : 0;
   const current = pinned[safeIndex] || null;
