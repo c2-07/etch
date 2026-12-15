@@ -19,6 +19,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { PinnedSwipeDeck } from './components/PinnedSwipeDeck';
 import { EntryCard } from './components/EntryCard';
 import { ComposerModal } from './components/ComposerModal';
+import { SignatureFooter } from './components/SignatureFooter';
 
 type Tab = 'home' | 'vault';
 
@@ -456,6 +457,8 @@ export function App() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        <SignatureFooter userName={user.name} />
       </main>
 
       {/* Floating Bottom Dock Navigation + Add Etch */}

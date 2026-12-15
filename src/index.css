@@ -61,6 +61,10 @@ body {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
+.font-signature {
+  font-family: 'Sacramento', 'Snell Roundhand', 'Brush Script MT', cursive;
+}
+
 /* Subtle archival paper grain overlay */
 .paper-grain::before {
   content: '';
