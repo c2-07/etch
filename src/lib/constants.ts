@@ -15,37 +15,37 @@ export const CATEGORY_META: Record<
     label: 'Principle',
     shortLabel: 'Principle',
     pillClass:
-      'bg-amber-500/12 text-amber-800 dark:text-amber-300 border-amber-500/25',
-    dotColor: '#c27803',
-    accentBorder: 'border-l-amber-600/80',
-    topBorder: 'border-t-amber-600',
+      'bg-[var(--bg-subtle)]/70 text-[var(--text-secondary)] border-[var(--border-hairline)]',
+    dotColor: '#b58336',
+    accentBorder: 'border-l-amber-600/45',
+    topBorder: 'border-t-amber-600/65',
   },
   habit: {
     label: 'Habit',
     shortLabel: 'Habit',
     pillClass:
-      'bg-emerald-600/12 text-emerald-800 dark:text-emerald-300 border-emerald-600/25',
-    dotColor: '#2f6f4e',
-    accentBorder: 'border-l-emerald-600/80',
-    topBorder: 'border-t-emerald-600',
+      'bg-[var(--bg-subtle)]/70 text-[var(--text-secondary)] border-[var(--border-hairline)]',
+    dotColor: '#487a5e',
+    accentBorder: 'border-l-emerald-600/45',
+    topBorder: 'border-t-emerald-600/65',
   },
   boundary: {
     label: 'Boundary · Don’t Do',
     shortLabel: 'Boundary',
     pillClass:
-      'bg-rose-600/12 text-rose-800 dark:text-rose-300 border-rose-600/25',
-    dotColor: '#b8432e',
-    accentBorder: 'border-l-rose-600/85',
-    topBorder: 'border-t-rose-600',
+      'bg-[var(--bg-subtle)]/70 text-[var(--text-secondary)] border-[var(--border-hairline)]',
+    dotColor: '#b35a4b',
+    accentBorder: 'border-l-rose-600/50',
+    topBorder: 'border-t-rose-600/65',
   },
   lesson: {
     label: 'Lesson',
     shortLabel: 'Lesson',
     pillClass:
-      'bg-indigo-600/12 text-indigo-800 dark:text-indigo-300 border-indigo-600/25',
-    dotColor: '#3b5284',
-    accentBorder: 'border-l-indigo-500/80',
-    topBorder: 'border-t-indigo-500',
+      'bg-[var(--bg-subtle)]/70 text-[var(--text-secondary)] border-[var(--border-hairline)]',
+    dotColor: '#5c6f99',
+    accentBorder: 'border-l-indigo-500/45',
+    topBorder: 'border-t-indigo-500/65',
   },
 };
 

@@ -182,7 +182,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                       }}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${
                         active
-                          ? meta.pillClass
+                          ? 'border-[var(--accent-ink)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                           : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                       }`}
                     >
