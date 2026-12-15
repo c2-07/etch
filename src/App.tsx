@@ -5,7 +5,6 @@ import {
   Layers,
   LogOut,
   Moon,
-  MoveHorizontal,
   Pin,
   Plus,
   Search,
@@ -51,53 +50,6 @@ export function App() {
       return false;
     }
   });
-  const [contentWidthPx, setContentWidthPx] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('etch_content_width_px'));
-      if (!Number.isNaN(saved) && saved >= 460 && saved <= 1360) return saved;
-    } catch {
-      // ignore
-    }
-    return 960;
-  });
-  const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('etch_content_width_px', String(contentWidthPx));
-    } catch {
-      // ignore
-    }
-  }, [contentWidthPx]);
-
-  const startSideResize = (side: 'left' | 'right', e: React.PointerEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = contentWidthPx;
-    setResizingSide(side);
-    sound.tick(500);
-
-    const onMove = (moveEvt: PointerEvent) => {
-      const dx = moveEvt.clientX - startX;
-      // Centered container: moving one edge by dx changes total width by 2 * dx
-      const delta = side === 'right' ? dx * 2 : -dx * 2;
-      const maxAllowed = Math.min(1360, Math.max(520, window.innerWidth - 32));
-      const next = Math.round(Math.min(maxAllowed, Math.max(460, startWidth + delta)));
-      setContentWidthPx(next);
-    };
-
-    const onUp = () => {
-      setResizingSide(null);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  };
-
   const [toast, setToast] = useState<ToastState | null>(null);
   const pendingDeleteRef = useRef<{ entry: Entry; timer: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -344,12 +296,7 @@ export function App() {
     <div className="min-h-screen paper-grain flex flex-col overflow-x-clip">
       {/* Minimal Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)]/80 bg-[var(--bg-page)]/80 backdrop-blur-md">
-        <div
-          className={`w-full mx-auto px-6 sm:px-9 h-14 flex items-center justify-between gap-3 ${
-            resizingSide ? '' : 'transition-[max-width] duration-150 ease-out'
-          }`}
-          style={{ maxWidth: `${contentWidthPx}px` }}
-        >
+        <div className="w-full max-w-[730px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Brand */}
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="h-7 w-7 rounded-lg bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] flex items-center justify-center shadow-xs shrink-0">
@@ -365,38 +312,6 @@ export function App() {
 
           {/* Right Utility Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Content Width Slider */}
-            <div
-              className="hidden sm:flex items-center gap-2 h-8 px-2.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70"
-              title="Adjust main content width (or drag either side edge; click icon to reset)"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  sound.tick(520);
-                  setContentWidthPx(960);
-                }}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer flex items-center"
-                aria-label="Reset content width"
-                title="Reset width to 960px"
-              >
-                <MoveHorizontal className="h-3.5 w-3.5" />
-              </button>
-              <input
-                type="range"
-                min={460}
-                max={1360}
-                step={4}
-                value={contentWidthPx}
-                onChange={(e) => setContentWidthPx(Number(e.target.value))}
-                aria-label="Main content width"
-                className="mac-slider w-24"
-              />
-              <span className="font-mono-meta text-[10px] text-[var(--text-muted)] tabular-nums whitespace-nowrap w-11 text-right">
-                {contentWidthPx}px
-              </span>
-            </div>
-
             <button
               type="button"
               onClick={() => {
@@ -421,90 +336,8 @@ export function App() {
         </div>
       </header>
 
-      {/* Main Content with Symmetric Left & Right Side Drag Sliders */}
-      <main
-        className={`relative flex-1 w-full mx-auto px-6 sm:px-9 pt-8 sm:pt-10 pb-28 ${
-          resizingSide ? 'select-none' : 'transition-[max-width] duration-150 ease-out'
-        }`}
-        style={{ maxWidth: `${contentWidthPx}px` }}
-      >
-        {/* Left Edge Resize Handle */}
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Drag left edge to resize main content width"
-          onPointerDown={(e) => startSideResize('left', e)}
-          onDoubleClick={() => {
-            sound.tick(560);
-            setContentWidthPx(960);
-          }}
-          title="Drag to resize · Double-click to reset"
-          className="hidden sm:flex fixed sm:absolute inset-y-4 left-0 w-4 cursor-ew-resize items-center justify-center group/rail z-20 touch-none"
-        >
-          <span
-            className={`h-full w-px transition-colors duration-150 ${
-              resizingSide
-                ? 'bg-[var(--accent-warm)]/75'
-                : 'bg-[var(--border-hairline)]/40 group-hover/rail:bg-[var(--accent-warm)]/60'
-            }`}
-          />
-          <span
-            className={`absolute h-12 w-1.5 rounded-full transition-all duration-150 ${
-              resizingSide === 'left'
-                ? 'bg-[var(--accent-warm)] scale-y-110'
-                : resizingSide === 'right'
-                  ? 'bg-[var(--accent-warm)]/65'
-                  : 'bg-[var(--border-strong)]/65 group-hover/rail:bg-[var(--accent-warm)] group-hover/rail:h-14'
-            }`}
-          />
-        </div>
-
-        {/* Right Edge Resize Handle */}
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Drag right edge to resize main content width"
-          onPointerDown={(e) => startSideResize('right', e)}
-          onDoubleClick={() => {
-            sound.tick(560);
-            setContentWidthPx(960);
-          }}
-          title="Drag to resize · Double-click to reset"
-          className="hidden sm:flex fixed sm:absolute inset-y-4 right-0 w-4 cursor-ew-resize items-center justify-center group/rail z-20 touch-none"
-        >
-          <span
-            className={`h-full w-px transition-colors duration-150 ${
-              resizingSide
-                ? 'bg-[var(--accent-warm)]/75'
-                : 'bg-[var(--border-hairline)]/40 group-hover/rail:bg-[var(--accent-warm)]/60'
-            }`}
-          />
-          <span
-            className={`absolute h-12 w-1.5 rounded-full transition-all duration-150 ${
-              resizingSide === 'right'
-                ? 'bg-[var(--accent-warm)] scale-y-110'
-                : resizingSide === 'left'
-                  ? 'bg-[var(--accent-warm)]/65'
-                  : 'bg-[var(--border-strong)]/65 group-hover/rail:bg-[var(--accent-warm)] group-hover/rail:h-14'
-            }`}
-          />
-        </div>
-
-        {/* Live Width HUD while dragging either side */}
-        <AnimatePresence>
-          {resizingSide && (
-            <motion.div
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.14 }}
-              className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-3 py-1 font-mono-meta text-[11px] shadow-md tabular-nums"
-            >
-              {contentWidthPx}px
-            </motion.div>
-          )}
-        </AnimatePresence>
-
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-[730px] mx-auto px-4 sm:px-6 pt-8 sm:pt-10 pb-28">
         <AnimatePresence mode="wait">
           {activeTab === 'home' && (
             <motion.div
@@ -516,7 +349,6 @@ export function App() {
             >
               <PinnedSwipeDeck
                 entries={entries}
-                maxWidthPx={Math.min(Math.max(360, contentWidthPx - 72), 760)}
                 onUnpin={handleTogglePin}
                 onOpenComposer={() => {
                   setEditingEntry(null);
