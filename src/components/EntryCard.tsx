@@ -87,15 +87,19 @@ export const EntryCard: React.FC<EntryCardProps> = ({
 
       <div className="relative z-10 p-5 sm:p-6">
         {/* Top Metadata Row */}
-        {/* Top Metadata Row: Pin on far left, timestamp on right */}
+        {/* Top Metadata Row: timestamp on left, Pin on far top right */}
         <div className="flex items-center justify-between gap-2">
+          <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
+            {formatIncidentTimestamp(entry.created_at)}
+          </span>
+
           <button
             type="button"
             onClick={() => {
               sound.tick(entry.is_pinned ? 420 : 620);
               onTogglePin(entry);
             }}
-            className={`h-7 w-7 -ml-1 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer ${
+            className={`h-7 w-7 -mr-1 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer ${
               entry.is_pinned
                 ? 'text-[var(--accent-warm)] bg-[var(--bg-subtle)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
@@ -105,10 +109,6 @@ export const EntryCard: React.FC<EntryCardProps> = ({
           >
             <Pin className={`h-3.5 w-3.5 ${entry.is_pinned ? 'fill-current' : ''}`} />
           </button>
-
-          <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
-            {formatIncidentTimestamp(entry.created_at)}
-          </span>
         </div>
 
         {/* Core Thought */}
@@ -116,7 +116,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
           {entry.statement}
         </h3>
 
-        {/* Footer: Edit & Delete on bottom left, Incident toggle on bottom right (hover-reveal on desktop) */}
+        {/* Footer: Incident toggle on bottom left, Edit & Delete on bottom right (hover-reveal on desktop) */}
         <div
           className={`mt-4 pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3 transition-opacity duration-200 ${
             expanded
@@ -124,30 +124,6 @@ export const EntryCard: React.FC<EntryCardProps> = ({
               : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
           }`}
         >
-          <div className="flex items-center gap-1 -ml-1">
-            <button
-              type="button"
-              onClick={() => {
-                sound.tick(520);
-                onEdit(entry);
-              }}
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-              title="Edit"
-              aria-label="Edit"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(entry)}
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
-              title="Delete"
-              aria-label="Delete"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
           <button
             type="button"
             onClick={() => {
@@ -172,6 +148,30 @@ export const EntryCard: React.FC<EntryCardProps> = ({
               <ChevronDown className="h-3.5 w-3.5" />
             </motion.span>
           </button>
+
+          <div className="flex items-center gap-1 -mr-1">
+            <button
+              type="button"
+              onClick={() => {
+                sound.tick(520);
+                onEdit(entry);
+              }}
+              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+              title="Edit"
+              aria-label="Edit"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(entry)}
+              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+              title="Delete"
+              aria-label="Delete"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
 
         {/* Expandable Incident Timeline */}
