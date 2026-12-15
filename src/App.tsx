@@ -159,7 +159,7 @@ export function App() {
           setActiveTab('vault');
           window.setTimeout(() => searchInputRef.current?.focus(), 60);
         } else {
-          searchInputRef.current?.focus();
+          requestAnimationFrame(() => searchInputRef.current?.focus());
         }
       }
     };
