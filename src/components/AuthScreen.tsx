@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowLeft,
   ArrowRight,
-  Lock,
   Moon,
   Sparkles,
   Sun,
@@ -32,7 +32,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   dark,
   onToggleTheme,
 }) => {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  // Default to frictionless name-only entry; optional email Sign In / Create Account
+  const [view, setView] = useState<'guest' | 'account'>('guest');
+  const [accountMode, setAccountMode] = useState<'login' | 'register'>('login');
+
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,13 +61,32 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     sound.tick(240);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleGuestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      triggerError('Enter your name to begin.');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      const data = await api.guestStart({ name: name.trim() });
+      sound.anchorComplete();
+      onAuthenticated(data.user, data.stats);
+    } catch (err) {
+      triggerError(err instanceof Error ? err.message : 'Could not start session.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAccountSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
       const data =
-        mode === 'register'
+        accountMode === 'register'
           ? await api.register({ name, email, password })
           : await api.login({ email, password });
       sound.anchorComplete();
@@ -135,7 +157,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       </header>
 
       {/* Centered Clean Focus Body */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-6 pt-4 pb-14">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-6 pt-4 pb-16">
         {/* Hero with Smooth Masked Word-Swipe Animation */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
@@ -162,7 +184,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <span className="block">before it fades.</span>
           </h1>
 
-          {/* Delicate synced ink hairline pulse beneath the swiping word */}
+          {/* Synced ink hairline sweep */}
           <div className="mx-auto mt-4 h-px w-24 overflow-hidden rounded-full bg-[var(--border-hairline)]">
             <motion.div
               key={`bar-${wordIdx}`}
@@ -178,173 +200,255 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </p>
         </motion.div>
 
-        {/* Focused Auth Card */}
+        {/* Clean Focus Card: Name-only by default, optional Sign In */}
         <motion.div
           initial={{ opacity: 0, y: 18, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.42, delay: 0.06, ease: MAC_EASE }}
-          className="w-full max-w-[400px]"
+          className="w-full max-w-[390px]"
         >
           <div className="surface-float rounded-3xl p-6 sm:p-7">
-            {/* Segmented Mode Switcher */}
-            <div className="relative grid grid-cols-2 p-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] mb-6">
-              {(['login', 'register'] as const).map((tab) => {
-                const active = mode === tab;
-                return (
+            <AnimatePresence mode="wait" initial={false}>
+              {view === 'guest' ? (
+                <motion.div
+                  key="guest-view"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.24, ease: MAC_EASE }}
+                >
+                  <motion.form
+                    key={shakeKey}
+                    animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                    transition={{ duration: 0.34 }}
+                    onSubmit={handleGuestSubmit}
+                    className="space-y-4"
+                  >
+                    <div>
+                      <label
+                        htmlFor="guest-name"
+                        className="block text-xs font-medium text-[var(--text-secondary)] mb-2"
+                      >
+                        What should we call you?
+                      </label>
+                      <input
+                        id="guest-name"
+                        autoFocus
+                        type="text"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Your name"
+                        className="w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 font-serif-editorial text-2xl text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/55 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                      />
+                    </div>
+
+                    {error && (
+                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                        {error}
+                      </div>
+                    )}
+
+                    <motion.button
+                      whileTap={{ scale: 0.985 }}
+                      disabled={loading}
+                      type="submit"
+                      className="w-full rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] py-2.5 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <span>{loading ? 'Opening…' : 'Begin'}</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </motion.button>
+                  </motion.form>
+
+                  <div className="mt-5 pt-4 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.tick(520);
+                        setError('');
+                        setView('account');
+                      }}
+                      className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                    >
+                      Sign in / Account
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={demoLoading}
+                      onClick={handleDemo}
+                      className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3 w-3 text-[var(--accent-warm)]" />
+                      <span>{demoLoading ? 'Opening…' : 'Demo'}</span>
+                    </button>
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="account-view"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.24, ease: MAC_EASE }}
+                >
                   <button
-                    key={tab}
                     type="button"
                     onClick={() => {
-                      sound.tick(520);
-                      setMode(tab);
+                      sound.tick(480);
                       setError('');
+                      setView('guest');
                     }}
-                    className={`relative z-10 isolate py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer ${
-                      active
-                        ? 'text-[var(--text-primary)]'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
+                    className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors mb-4 cursor-pointer"
                   >
-                    {active && (
-                      <motion.div
-                        layoutId="auth-tab-pill"
-                        transition={MAC_SPRING_CONTROL}
-                        className="absolute inset-0 rounded-full bg-[var(--bg-surface)] shadow-2xs border border-[var(--border-hairline)] -z-10"
-                      />
-                    )}
-                    {tab === 'login' ? 'Sign In' : 'Create Account'}
+                    <ArrowLeft className="h-3 w-3" /> Just use my name
                   </button>
-                );
-              })}
-            </div>
 
-            <motion.form
-              key={shakeKey}
-              animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
-              transition={{ duration: 0.34 }}
-              onSubmit={handleSubmit}
-              className="space-y-3.5"
-            >
-              <AnimatePresence initial={false}>
-                {mode === 'register' && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.24, ease: MAC_EASE }}
-                    className="overflow-hidden"
-                  >
-                    <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
-                      Name
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Your name"
-                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              <div>
-                <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
-                  Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'register' ? 'At least 6 characters' : '••••••••'}
-                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
-                />
-
-                {mode === 'register' && password.length > 0 && (
-                  <div className="mt-2 flex items-center gap-1.5">
-                    {[1, 2, 3].map((lvl) => (
-                      <div
-                        key={lvl}
-                        className={`h-1 flex-1 rounded-full transition-colors ${
-                          passwordStrength >= lvl
-                            ? passwordStrength === 1
-                              ? 'bg-rose-500'
-                              : passwordStrength === 2
-                                ? 'bg-amber-500'
-                                : 'bg-emerald-500'
-                            : 'bg-[var(--border-hairline)]'
-                        }`}
-                      />
-                    ))}
-                    <span className="text-[10px] font-mono-meta text-[var(--text-muted)] ml-1">
-                      {passwordStrength === 1
-                        ? 'Short'
-                        : passwordStrength === 2
-                          ? 'Good'
-                          : 'Strong'}
-                    </span>
+                  {/* Segmented Mode Switcher */}
+                  <div className="relative grid grid-cols-2 p-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] mb-5">
+                    {(['login', 'register'] as const).map((tab) => {
+                      const active = accountMode === tab;
+                      return (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => {
+                            sound.tick(520);
+                            setAccountMode(tab);
+                            setError('');
+                          }}
+                          className={`relative z-10 isolate py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer ${
+                            active
+                              ? 'text-[var(--text-primary)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {active && (
+                            <motion.div
+                              layoutId="auth-tab-pill"
+                              transition={MAC_SPRING_CONTROL}
+                              className="absolute inset-0 rounded-full bg-[var(--bg-surface)] shadow-2xs border border-[var(--border-hairline)] -z-10"
+                            />
+                          )}
+                          {tab === 'login' ? 'Sign In' : 'Create Account'}
+                        </button>
+                      );
+                    })}
                   </div>
-                )}
-              </div>
 
-              {error && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-                  {error}
-                </div>
+                  <motion.form
+                    key={shakeKey}
+                    animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                    transition={{ duration: 0.34 }}
+                    onSubmit={handleAccountSubmit}
+                    className="space-y-3.5"
+                  >
+                    <AnimatePresence initial={false}>
+                      {accountMode === 'register' && (
+                        <motion.div
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.24, ease: MAC_EASE }}
+                          className="overflow-hidden"
+                        >
+                          <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                            Name
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            placeholder="Your name"
+                            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
+                          />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                        Email
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--text-muted)] mb-1">
+                        Password
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={accountMode === 'register' ? 'At least 6 characters' : '••••••••'}
+                        className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
+                      />
+
+                      {accountMode === 'register' && password.length > 0 && (
+                        <div className="mt-2 flex items-center gap-1.5">
+                          {[1, 2, 3].map((lvl) => (
+                            <div
+                              key={lvl}
+                              className={`h-1 flex-1 rounded-full transition-colors ${
+                                passwordStrength >= lvl
+                                  ? passwordStrength === 1
+                                    ? 'bg-rose-500'
+                                    : passwordStrength === 2
+                                      ? 'bg-amber-500'
+                                      : 'bg-emerald-500'
+                                  : 'bg-[var(--border-hairline)]'
+                              }`}
+                            />
+                          ))}
+                          <span className="text-[10px] font-mono-meta text-[var(--text-muted)] ml-1">
+                            {passwordStrength === 1
+                              ? 'Short'
+                              : passwordStrength === 2
+                                ? 'Good'
+                                : 'Strong'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {error && (
+                      <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                        {error}
+                      </div>
+                    )}
+
+                    <motion.button
+                      whileTap={{ scale: 0.985 }}
+                      disabled={loading}
+                      type="submit"
+                      className="w-full mt-1 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] py-2.5 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <span>
+                        {loading
+                          ? accountMode === 'login'
+                            ? 'Signing in…'
+                            : 'Creating account…'
+                          : accountMode === 'login'
+                            ? 'Sign In'
+                            : 'Create Account'}
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </motion.button>
+                  </motion.form>
+                </motion.div>
               )}
-
-              <motion.button
-                whileTap={{ scale: 0.985 }}
-                disabled={loading}
-                type="submit"
-                className="w-full mt-1 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] py-2.5 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <span>
-                  {loading
-                    ? mode === 'login'
-                      ? 'Signing in…'
-                      : 'Creating vault…'
-                    : mode === 'login'
-                      ? 'Enter Vault'
-                      : 'Create Vault'}
-                </span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </motion.button>
-            </motion.form>
-
-            {/* Quiet Demo Shortcut */}
-            <div className="mt-5 pt-4 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">
-              <button
-                type="button"
-                disabled={demoLoading}
-                onClick={handleDemo}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-50"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--accent-warm)]" />
-                <span>{demoLoading ? 'Opening demo…' : 'Try Demo Vault'}</span>
-              </button>
-
-              <span className="font-mono-meta text-[10px] text-[var(--text-muted)] inline-flex items-center gap-1">
-                <Lock className="h-2.5 w-2.5" /> Local SQLite
-              </span>
-            </div>
+            </AnimatePresence>
           </div>
         </motion.div>
       </main>

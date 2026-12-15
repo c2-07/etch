@@ -32,6 +32,12 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  guestStart: (payload: { name: string }) =>
+    request<{ user: User; stats: UserStats }>('/api/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   demoLogin: () =>
     request<{ user: User; stats: UserStats }>('/api/auth/demo', {
       method: 'POST',
