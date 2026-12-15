@@ -24,6 +24,7 @@ import {
   formatIncidentTimestamp,
 } from '../lib/constants';
 import { sound } from '../lib/sound';
+import { MAC_EASE, MAC_FLIP, MAC_SPRING_SMOOTH } from '../lib/motion';
 
 interface PinnedSwipeDeckProps {
   entries: Entry[];
@@ -37,11 +38,11 @@ const SWIPE_VELOCITY_THRESHOLD = 400;
 
 const cardVariants = {
   enter: (dir: number) => ({
-    opacity: 0.4,
-    x: dir === 1 ? 0 : -140,
+    opacity: 0.35,
+    x: dir === 1 ? 0 : -150,
     y: dir === 1 ? 10 : 0,
-    scale: dir === 1 ? 0.955 : 0.97,
-    rotate: dir === 1 ? 0 : -5,
+    scale: dir === 1 ? 0.96 : 0.975,
+    rotate: dir === 1 ? 0 : -4,
     zIndex: 10,
   }),
   center: {
@@ -51,16 +52,16 @@ const cardVariants = {
     scale: 1,
     rotate: 0,
     zIndex: 20,
-    transition: { type: 'spring' as const, stiffness: 320, damping: 28 },
+    transition: MAC_SPRING_SMOOTH,
   },
   exit: (dir: number) => ({
     opacity: 0,
-    x: -dir * 280,
+    x: -dir * 300,
     y: 0,
-    rotate: -dir * 10,
-    scale: 0.95,
+    rotate: -dir * 9,
+    scale: 0.96,
     zIndex: 30,
-    transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
+    transition: { duration: 0.34, ease: MAC_EASE },
   }),
 };
 
@@ -113,7 +114,8 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
       style={{ x, rotate }}
       drag={canSwipe && !flipped ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
-      dragElastic={0.85}
+      dragElastic={0.82}
+      dragTransition={{ bounceStiffness: 260, bounceDamping: 32 }}
       onDragEnd={handleDragEnd}
       whileDrag={{ cursor: 'grabbing' }}
       className={`perspective-1200 absolute inset-0 ${
@@ -122,7 +124,7 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
     >
       <motion.div
         animate={{ rotateY: flipped ? 180 : 0 }}
-        transition={{ type: 'spring', stiffness: 220, damping: 24 }}
+        transition={MAC_FLIP}
         className="preserve-3d relative w-full h-full"
       >
         {/* FRONT FACE */}

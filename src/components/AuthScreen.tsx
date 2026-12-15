@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { sound } from '../lib/sound';
+import { MAC_FLIP, MAC_SPRING_CONTROL } from '../lib/motion';
 import type { User, UserStats } from '../types';
 
 interface AuthScreenProps {
@@ -151,7 +152,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             >
               <motion.div
                 animate={{ rotateY: flippedPreview ? 180 : 0 }}
-                transition={{ type: 'spring', stiffness: 220, damping: 24 }}
+                transition={MAC_FLIP}
                 className="preserve-3d relative w-full min-h-[218px]"
               >
                 {/* Front Face */}
@@ -258,7 +259,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   {active && (
                     <motion.div
                       layoutId="auth-tab-pill"
-                      transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                      transition={MAC_SPRING_CONTROL}
                       className="absolute inset-0 rounded-lg bg-[var(--bg-surface)] shadow-sm border border-[var(--border-hairline)] -z-10"
                     />
                   )}

@@ -17,6 +17,7 @@ import {
   formatIncidentTimestamp,
 } from '../lib/constants';
 import { sound } from '../lib/sound';
+import { MAC_DRAWER, MAC_EASE, MAC_SPRING_SMOOTH } from '../lib/motion';
 
 interface EntryCardProps {
   entry: Entry;
@@ -77,10 +78,10 @@ export const EntryCard: React.FC<EntryCardProps> = ({
       ref={cardRef}
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setSpot((s) => ({ ...s, active: false }))}
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.18 } }}
-      transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+      exit={{ opacity: 0, scale: 0.975, transition: { duration: 0.24, ease: MAC_EASE } }}
+      transition={MAC_SPRING_SMOOTH}
       className={`group relative rounded-2xl surface-card overflow-hidden transition-colors border-l-[3.5px] ${accentBorder}`}
     >
       {/* Subtle mouse-tracked paper sheen */}
@@ -182,7 +183,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
             </span>
             <motion.span
               animate={{ rotate: expanded ? 180 : 0 }}
-              transition={{ duration: 0.2 }}
+              transition={{ duration: 0.28, ease: MAC_EASE }}
               className="inline-flex"
             >
               <ChevronDown className="h-3.5 w-3.5" />
@@ -197,7 +198,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              transition={MAC_DRAWER}
               className="overflow-hidden"
             >
               <div className="mt-4 pt-4 border-t border-dashed border-[var(--border-hairline)] space-y-3">

@@ -4,6 +4,7 @@ import { X, Pin, ShieldAlert, CornerDownLeft } from 'lucide-react';
 import type { Category, Entry } from '../types';
 import { CATEGORY_META, EXAMPLE_PROMPTS } from '../lib/constants';
 import { sound } from '../lib/sound';
+import { MAC_SHEET } from '../lib/motion';
 
 interface ComposerModalProps {
   open: boolean;
@@ -110,15 +111,16 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
             onClick={onClose}
             className="fixed inset-0 bg-black/40 backdrop-blur-xs"
           />
 
           <motion.div
-            initial={{ opacity: 0, y: 28, scale: 0.97 }}
+            initial={{ opacity: 0, y: 18, scale: 0.965 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            exit={{ opacity: 0, y: 12, scale: 0.975 }}
+            transition={MAC_SHEET}
             onKeyDown={handleKeyDown}
             className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-3xl surface-float p-6"
           >

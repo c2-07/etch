@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from './lib/api';
 import { sound } from './lib/sound';
+import { MAC_SHEET, MAC_SPRING_CONTROL, MAC_VIEW } from './lib/motion';
 import { CATEGORY_META } from './lib/constants';
 import type { Category, Entry, User, UserStats } from './types';
 import { AuthScreen } from './components/AuthScreen';
@@ -324,7 +325,7 @@ export function App() {
                   {active && (
                     <motion.div
                       layoutId="main-nav-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      transition={MAC_SPRING_CONTROL}
                       className="absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-xs -z-10"
                     />
                   )}
@@ -405,10 +406,10 @@ export function App() {
           {activeTab === 'home' && (
             <motion.div
               key="home"
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={MAC_VIEW}
             >
               <PinnedSwipeDeck
                 entries={entries}
@@ -425,10 +426,10 @@ export function App() {
           {activeTab === 'vault' && (
             <motion.div
               key="vault"
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={MAC_VIEW}
             >
               {/* Vault Header & Calm Counts */}
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
@@ -482,7 +483,7 @@ export function App() {
                         {active && (
                           <motion.span
                             layoutId="vault-filter-pill"
-                            transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                            transition={MAC_SPRING_CONTROL}
                             className="absolute inset-0 rounded-full bg-[var(--accent-ink)] -z-10"
                           />
                         )}
@@ -558,9 +559,10 @@ export function App() {
         {toast && (
           <motion.div
             key={toast.id}
-            initial={{ opacity: 0, y: 20, scale: 0.96 }}
+            initial={{ opacity: 0, y: 14, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 14, scale: 0.96 }}
+            exit={{ opacity: 0, y: 10, scale: 0.97 }}
+            transition={MAC_SHEET}
             className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2.5 text-xs font-medium shadow-lg"
           >
             <span>{toast.message}</span>
