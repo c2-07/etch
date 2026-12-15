@@ -415,8 +415,8 @@ export function App() {
                 )}
               </div>
 
-              {/* Search Bar */}
-              <div className="mb-6">
+              {/* Search Bar & Card Interaction Hint */}
+              <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="relative w-full sm:w-64">
                   <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -439,6 +439,12 @@ export function App() {
                     </kbd>
                   )}
                 </div>
+
+                {filteredVaultEntries.length > 0 && (
+                  <p className="text-[11px] text-[var(--text-muted)] px-1">
+                    Click a card to edit, delete, or view incidents
+                  </p>
+                )}
               </div>
 
               {/* Entries List */}
