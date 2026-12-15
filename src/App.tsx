@@ -10,8 +10,6 @@ import {
   Plus,
   Search,
   Sun,
-  Volume2,
-  VolumeX,
   RotateCcw,
 } from 'lucide-react';
 import { api } from './lib/api';
@@ -53,7 +51,6 @@ export function App() {
       return false;
     }
   });
-  const [soundOn, setSoundOn] = useState<boolean>(() => sound.isEnabled());
   const [contentWidthPct, setContentWidthPct] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('etch_content_width'));
@@ -369,20 +366,6 @@ export function App() {
                 px
               </span>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                const next = !soundOn;
-                sound.setEnabled(next);
-                setSoundOn(next);
-                if (next) sound.tick(620);
-              }}
-              className="h-8 w-8 rounded-full border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-              title={soundOn ? 'Mute tactile sounds' : 'Enable tactile sounds'}
-            >
-              {soundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-            </button>
 
             <button
               type="button"
