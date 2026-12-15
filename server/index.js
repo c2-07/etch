@@ -155,6 +155,48 @@ app.post('/api/auth/login', (req, res) => {
   });
 });
 
+app.post('/api/auth/guest', (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  if (name.length < 1) {
+    return res.status(400).json({ error: 'Please enter your name.' });
+  }
+
+  const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
+  const email = `guest_${id}@local.etch`;
+  const now = new Date().toISOString();
+
+  db.prepare(
+    'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(id, name, email, hashPassword(crypto.randomBytes(24).toString('hex')), now);
+
+  // Give one starter pinned etch so the Pinned Deck feels alive immediately
+  const starterId = `ent_${crypto.randomUUID().slice(0, 12)}`;
+  db.prepare(
+    `INSERT INTO entries (id, user_id, statement, category, is_pinned, is_public, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, 1, 0, ?, ?)`
+  ).run(starterId, id, 'Be good at what you do.', now, now);
+
+  db.prepare(
+    `INSERT INTO incidents (id, entry_id, title, story, emotion, happened_on, is_origin, created_at)
+     VALUES (?, ?, ?, ?, NULL, ?, 1, ?)`
+  ).run(
+    `inc_${crypto.randomUUID().slice(0, 12)}`,
+    starterId,
+    '',
+    'Generic advice only sticks once you attach the exact moment in your own life that proved it true. Click + Add Etch anytime to save your own.',
+    now,
+    now
+  );
+
+  const { token, expires } = createSession(id);
+  setSessionCookie(res, token, expires);
+
+  res.status(201).json({
+    user: { id, name, email, is_guest: true, created_at: now },
+    stats: getUserStats(id),
+  });
+});
+
 app.post('/api/auth/demo', (_req, res) => {
   const row = db.prepare('SELECT * FROM users WHERE email = ?').get('demo@etch.app');
   if (!row) {

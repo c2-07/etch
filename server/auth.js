@@ -42,6 +42,7 @@ export function getUserFromSession(token) {
     id: row.id,
     name: row.name,
     email: row.email,
+    is_guest: row.email.endsWith('@local.etch'),
     created_at: row.created_at,
   };
 }
