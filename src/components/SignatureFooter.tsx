@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useMotionValue, useSpring } from 'framer-motion';
 import { buildCursiveSignature } from '../lib/cursiveStrokes';
 
 interface SignatureFooterProps {
   userName: string;
 }
 
-const SIGN_SPEED = 0.5;
+const SIGN_SPEED = 0.75;
 const QUILL_SIZE = 104;
 // Exact nib tip inside the 120x120 quill SVG is at (11, 110)
 const NIB_OFFSET_X = (11 / 120) * QUILL_SIZE;
@@ -20,7 +21,6 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
   const signature = useMemo(() => buildCursiveSignature(displayName), [displayName]);
 
   const [isWriting, setIsWriting] = useState(false);
-  const [hasSigned, setHasSigned] = useState(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const strokeRefs = useRef<(SVGPathElement | null)[]>([]);
@@ -28,6 +28,20 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
   const quillWrapRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const runIdRef = useRef<number>(0);
+
+  // Magnetic cursor attraction spring values when hovering near the pen
+  const rawMagX = useMotionValue(0);
+  const rawMagY = useMotionValue(0);
+  const rawMagRotate = useMotionValue(0);
+  const magX = useSpring(rawMagX, { stiffness: 220, damping: 20, mass: 0.6 });
+  const magY = useSpring(rawMagY, { stiffness: 220, damping: 20, mass: 0.6 });
+  const magRotate = useSpring(rawMagRotate, { stiffness: 220, damping: 20, mass: 0.6 });
+
+  const resetMagnet = useCallback(() => {
+    rawMagX.set(0);
+    rawMagY.set(0);
+    rawMagRotate.set(0);
+  }, [rawMagX, rawMagY, rawMagRotate]);
 
   // Convert SVG viewBox coordinate (x, y) into pixel coordinates inside the signature container
   const toLocalPx = useCallback(
@@ -81,7 +95,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
   useEffect(() => {
     resetInk();
     placeQuillAt(restPos.x, restPos.y, 4, 0);
-    setHasSigned(false);
+    resetMagnet();
     setIsWriting(false);
 
     const onResize = () => {
@@ -105,9 +119,9 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     }
 
     const myRun = ++runIdRef.current;
+    resetMagnet();
     resetInk();
     setIsWriting(true);
-    setHasSigned(false);
 
     // Collect every real SVG path element + measured length
     const segments: {
@@ -280,13 +294,28 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       } else {
         placeQuillAt(restPos.x, restPos.y, 4, 0);
         setIsWriting(false);
-        setHasSigned(true);
         rafRef.current = null;
       }
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [signature, resetInk, placeQuillAt, restPos]);
+  }, [signature, resetInk, resetMagnet, placeQuillAt, restPos]);
+
+  const handlePenMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (isWriting) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    rawMagX.set(Math.max(-22, Math.min(22, dx * 0.34)));
+    rawMagY.set(Math.max(-18, Math.min(18, dy * 0.34 - 4)));
+    rawMagRotate.set(Math.max(-16, Math.min(12, dx * 0.16 - 6)));
+  };
+
+  const handlePenMouseLeave = () => {
+    resetMagnet();
+  };
 
   const handleClick = () => {
     startWriting();
@@ -296,12 +325,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
 
   return (
     <footer className="mt-16 pt-10 pb-8 border-t border-[var(--border-hairline)]/60 flex flex-col items-center justify-center select-none">
-      <button
-        type="button"
-        onClick={handleClick}
-        aria-label={`Write ${displayName}'s signature`}
-        className="group relative inline-flex items-center px-6 py-4 rounded-3xl cursor-pointer focus:outline-none"
-      >
+      <div className="relative inline-flex items-center px-6 py-4">
         {/* Signature Canvas Container (extra right space for resting feather quill) */}
         <div
           className="relative"
@@ -361,107 +385,107 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
             />
           </svg>
 
-          {/* Big Feather Quill Pen — nib tip mathematically locked to SVG stroke tip */}
+          {/* Big Feather Quill Pen — magnetically attracted to cursor on hover, clicks to sign */}
           <div
             ref={quillWrapRef}
-            className="pointer-events-none absolute top-0 left-0 will-change-transform"
+            className="absolute top-0 left-0 will-change-transform"
             style={{
               width: `${QUILL_SIZE}px`,
               height: `${QUILL_SIZE}px`,
               transformOrigin: `${NIB_OFFSET_X}px ${NIB_OFFSET_Y}px`,
             }}
           >
-            <svg
-              viewBox="0 0 120 120"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="w-full h-full drop-shadow-[0_6px_14px_rgba(0,0,0,0.14)] dark:drop-shadow-[0_8px_18px_rgba(0,0,0,0.48)]"
-              aria-hidden="true"
+            <button
+              type="button"
+              onClick={handleClick}
+              onMouseMove={handlePenMouseMove}
+              onMouseLeave={handlePenMouseLeave}
+              aria-label={`Sign as ${displayName}`}
+              className={`block w-full h-full p-0 bg-transparent border-0 focus:outline-none ${
+                isWriting ? 'pointer-events-none' : 'cursor-pointer'
+              }`}
             >
-              {/* Outer Feather Plume Silhouette */}
-              <path
-                d="M21 97 C 28 74, 42 52, 62 31 C 76 17, 94 9, 111 7 C 108 24, 100 41, 88 55 L 77 57 L 84 62 C 74 72, 63 80, 50 86 L 44 82 L 45 89 C 37 93, 29 96, 21 97 Z"
-                fill="var(--bg-elevated)"
-                stroke="var(--text-primary)"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-              />
+              <motion.div
+                style={{ x: magX, y: magY, rotate: magRotate }}
+                className="w-full h-full"
+              >
+                <svg
+                  viewBox="0 0 120 120"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="w-full h-full drop-shadow-[0_6px_14px_rgba(0,0,0,0.14)] dark:drop-shadow-[0_8px_18px_rgba(0,0,0,0.48)]"
+                  aria-hidden="true"
+                >
+                  {/* Outer Feather Plume Silhouette */}
+                  <path
+                    d="M21 97 C 28 74, 42 52, 62 31 C 76 17, 94 9, 111 7 C 108 24, 100 41, 88 55 L 77 57 L 84 62 C 74 72, 63 80, 50 86 L 44 82 L 45 89 C 37 93, 29 96, 21 97 Z"
+                    fill="var(--bg-elevated)"
+                    stroke="var(--text-primary)"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
 
-              {/* Warm Inner Feather Shading */}
-              <path
-                d="M27 92 C 35 72, 50 51, 69 32 C 82 20, 96 13, 108 10 C 102 27, 90 46, 72 64 C 57 78, 41 87, 27 92 Z"
-                fill="var(--accent-warm)"
-                fillOpacity="0.14"
-              />
+                  {/* Warm Inner Feather Shading */}
+                  <path
+                    d="M27 92 C 35 72, 50 51, 69 32 C 82 20, 96 13, 108 10 C 102 27, 90 46, 72 64 C 57 78, 41 87, 27 92 Z"
+                    fill="var(--accent-warm)"
+                    fillOpacity="0.14"
+                  />
 
-              {/* Upper Feather Barb Lines */}
-              <path
-                d="M52 55 C 50 45, 53 37, 60 32 M64 43 C 64 33, 69 25, 76 20 M77 31 C 79 23, 85 17, 93 13 M40 70 C 37 61, 40 53, 46 47"
-                stroke="var(--text-secondary)"
-                strokeOpacity="0.45"
-                strokeWidth="1.15"
-                strokeLinecap="round"
-              />
+                  {/* Upper Feather Barb Lines */}
+                  <path
+                    d="M52 55 C 50 45, 53 37, 60 32 M64 43 C 64 33, 69 25, 76 20 M77 31 C 79 23, 85 17, 93 13 M40 70 C 37 61, 40 53, 46 47"
+                    stroke="var(--text-secondary)"
+                    strokeOpacity="0.45"
+                    strokeWidth="1.15"
+                    strokeLinecap="round"
+                  />
 
-              {/* Lower Feather Barb Lines */}
-              <path
-                d="M57 59 C 67 59, 75 56, 82 50 M46 71 C 55 72, 64 69, 71 64 M36 82 C 44 83, 51 81, 57 77"
-                stroke="var(--text-secondary)"
-                strokeOpacity="0.4"
-                strokeWidth="1.15"
-                strokeLinecap="round"
-              />
+                  {/* Lower Feather Barb Lines */}
+                  <path
+                    d="M57 59 C 67 59, 75 56, 82 50 M46 71 C 55 72, 64 69, 71 64 M36 82 C 44 83, 51 81, 57 77"
+                    stroke="var(--text-secondary)"
+                    strokeOpacity="0.4"
+                    strokeWidth="1.15"
+                    strokeLinecap="round"
+                  />
 
-              {/* Central Feather Shaft (Rachis) */}
-              <path
-                d="M107 11 C 85 28, 56 56, 20 98"
-                stroke="var(--text-primary)"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
+                  {/* Central Feather Shaft (Rachis) */}
+                  <path
+                    d="M107 11 C 85 28, 56 56, 20 98"
+                    stroke="var(--text-primary)"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                  />
 
-              {/* Metallic Nib */}
-              <path
-                d="M19 94 L 26 101 L 11 110 L 19 94 Z"
-                fill="var(--accent-warm)"
-                stroke="var(--text-primary)"
-                strokeWidth="1.4"
-                strokeLinejoin="round"
-              />
+                  {/* Metallic Nib */}
+                  <path
+                    d="M19 94 L 26 101 L 11 110 L 19 94 Z"
+                    fill="var(--accent-warm)"
+                    stroke="var(--text-primary)"
+                    strokeWidth="1.4"
+                    strokeLinejoin="round"
+                  />
 
-              {/* Nib Slit & Breather Hole */}
-              <path
-                d="M11 110 L 20 100"
-                stroke="var(--bg-page)"
-                strokeWidth="1"
-                strokeLinecap="round"
-              />
-              <circle cx="20.5" cy="99.5" r="1.4" fill="var(--bg-page)" />
+                  {/* Nib Slit & Breather Hole */}
+                  <path
+                    d="M11 110 L 20 100"
+                    stroke="var(--bg-page)"
+                    strokeWidth="1"
+                    strokeLinecap="round"
+                  />
+                  <circle cx="20.5" cy="99.5" r="1.4" fill="var(--bg-page)" />
 
-              {/* Live ink glint at nib tip while writing */}
-              {isWriting && (
-                <circle cx="10.5" cy="110.5" r="2" fill="var(--accent-warm)" opacity="0.9" />
-              )}
-            </svg>
+                  {/* Live ink glint at nib tip while writing */}
+                  {isWriting && (
+                    <circle cx="10.5" cy="110.5" r="2" fill="var(--accent-warm)" opacity="0.9" />
+                  )}
+                </svg>
+              </motion.div>
+            </button>
           </div>
         </div>
-      </button>
-
-      <p className="font-mono-meta text-[10px] uppercase tracking-[0.2em] text-[var(--text-muted)]/65 -mt-1">
-        {isWriting ? (
-          'Signing…'
-        ) : hasSigned ? (
-          <>
-            <span className="hidden sm:inline">Click to sign again</span>
-            <span className="sm:hidden">Tap to sign again</span>
-          </>
-        ) : (
-          <>
-            <span className="hidden sm:inline">Click to sign</span>
-            <span className="sm:hidden">Tap to sign</span>
-          </>
-        )}
-      </p>
+      </div>
     </footer>
   );
 };
