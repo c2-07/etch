@@ -21,6 +21,8 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
   const signature = useMemo(() => buildCursiveSignature(displayName), [displayName]);
 
   const [isWriting, setIsWriting] = useState(false);
+  const [hasSigned, setHasSigned] = useState(false);
+  const [isPenHovered, setIsPenHovered] = useState(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const strokeRefs = useRef<(SVGPathElement | null)[]>([]);
@@ -97,6 +99,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     placeQuillAt(restPos.x, restPos.y, 4, 0);
     resetMagnet();
     setIsWriting(false);
+    setHasSigned(false);
 
     const onResize = () => {
       if (!isWriting) {
@@ -122,6 +125,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     resetMagnet();
     resetInk();
     setIsWriting(true);
+    setHasSigned(false);
 
     // Collect every real SVG path element + measured length
     const segments: {
@@ -294,6 +298,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       } else {
         placeQuillAt(restPos.x, restPos.y, 4, 0);
         setIsWriting(false);
+        setHasSigned(true);
         rafRef.current = null;
       }
     };
@@ -303,6 +308,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
 
   const handlePenMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (isWriting) return;
+    setIsPenHovered(true);
     const rect = e.currentTarget.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
@@ -314,6 +320,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
   };
 
   const handlePenMouseLeave = () => {
+    setIsPenHovered(false);
     resetMagnet();
   };
 
@@ -341,18 +348,19 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
             className="w-full h-auto overflow-visible block"
             aria-hidden="true"
           >
-            {/* Faint archival pencil watermark of the user's real cursive paths */}
+            {/* Dimmed archival watermark of the signature when not yet signed */}
             <g
               stroke="var(--text-muted)"
-              strokeOpacity="0.2"
+              strokeOpacity={hasSigned || isWriting ? 0.14 : 0.24}
               strokeWidth="1.75"
               strokeLinecap="round"
               strokeLinejoin="round"
+              className="transition-opacity duration-300"
             >
               {signature.strokes.map((s, idx) => (
                 <path key={`guide-${idx}`} d={s.d} />
               ))}
-              <path d={signature.flourishD} strokeOpacity="0.15" strokeWidth="1.25" />
+              <path d={signature.flourishD} strokeOpacity="0.16" strokeWidth="1.25" />
             </g>
 
             {/* Live Ink Strokes — drawn directly from the quill nib tip */}
@@ -369,7 +377,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
                     strokeRefs.current[idx] = el;
                   }}
                   d={s.d}
-                  style={{ opacity: 0 }}
+                  style={{ opacity: hasSigned ? 1 : 0 }}
                 />
               ))}
             </g>
@@ -381,11 +389,11 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
               stroke="var(--accent-warm)"
               strokeWidth="1.75"
               strokeLinecap="round"
-              style={{ opacity: 0 }}
+              style={{ opacity: hasSigned ? 1 : 0 }}
             />
           </svg>
 
-          {/* Big Feather Quill Pen — magnetically attracted to cursor on hover, clicks to sign */}
+          {/* Big Feather Quill Pen — dimmed until hovered/signed, magnetically attracted on hover */}
           <div
             ref={quillWrapRef}
             className="absolute top-0 left-0 will-change-transform"
@@ -401,8 +409,12 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
               onMouseMove={handlePenMouseMove}
               onMouseLeave={handlePenMouseLeave}
               aria-label={`Sign as ${displayName}`}
-              className={`block w-full h-full p-0 bg-transparent border-0 focus:outline-none ${
+              className={`block w-full h-full p-0 bg-transparent border-0 focus:outline-none transition-[opacity,filter] duration-300 ${
                 isWriting ? 'pointer-events-none' : 'cursor-pointer'
+              } ${
+                hasSigned || isWriting || isPenHovered
+                  ? 'opacity-100 saturate-100'
+                  : 'opacity-45 saturate-50'
               }`}
             >
               <motion.div
