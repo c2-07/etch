@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowRight,
-  Feather,
   Pin,
   RotateCw,
   ShieldAlert,
@@ -15,6 +14,7 @@ import { api } from '../lib/api';
 import { sound } from '../lib/sound';
 import { MAC_FLIP, MAC_SPRING_CONTROL } from '../lib/motion';
 import type { User, UserStats } from '../types';
+import { QuillMark } from './QuillMark';
 
 interface AuthScreenProps {
   onAuthenticated: (user: User, stats: UserStats) => void;
@@ -101,14 +101,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           }}
         />
 
-        <div className="relative z-10 flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-lg bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] flex items-center justify-center shadow-sm">
-            <Feather className="h-4 w-4" />
-          </div>
-          <span className="font-semibold tracking-tight text-lg">Etch</span>
-          <span className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--text-muted)] ml-1">
-            Personal Manual
-          </span>
+        <div className="relative z-10 flex items-center gap-2">
+          <QuillMark className="h-5 w-5 text-[var(--text-primary)]" />
+          <span className="font-serif-editorial text-2xl leading-none tracking-tight">Etch</span>
         </div>
 
         <div className="relative z-10 my-10 lg:my-0 max-w-xl">

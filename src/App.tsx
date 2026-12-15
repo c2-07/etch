@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Feather,
   Layers,
   LogOut,
   Moon,
@@ -20,6 +19,7 @@ import { PinnedSwipeDeck } from './components/PinnedSwipeDeck';
 import { EntryCard } from './components/EntryCard';
 import { ComposerModal } from './components/ComposerModal';
 import { SignatureFooter } from './components/SignatureFooter';
+import { QuillMark } from './components/QuillMark';
 
 type Tab = 'home' | 'vault';
 
@@ -254,7 +254,7 @@ export function App() {
           transition={{ duration: 1.5, repeat: Infinity }}
           className="flex items-center gap-2.5 text-sm text-[var(--text-muted)]"
         >
-          <Feather className="h-4 w-4 text-[var(--accent-warm)]" />
+          <QuillMark className="h-5 w-5 text-[var(--text-primary)]" />
           <span className="font-mono-meta text-xs uppercase tracking-widest">Opening Etch</span>
         </motion.div>
       </div>
@@ -289,43 +289,40 @@ export function App() {
 
   return (
     <div className="min-h-screen paper-grain flex flex-col overflow-x-clip">
-      {/* Minimal Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)]/80 bg-[var(--bg-page)]/80 backdrop-blur-md">
+      {/* Clean Minimal Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)]/45 bg-[var(--bg-page)]/78 backdrop-blur-md">
         <div className="w-full max-w-[730px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Brand */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="h-7 w-7 rounded-lg bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] flex items-center justify-center shadow-xs shrink-0">
-              <Feather className="h-3.5 w-3.5" />
-            </div>
-            <div className="leading-none flex items-baseline whitespace-nowrap">
-              <span className="font-semibold tracking-tight text-[15px]">Etch</span>
-              <span className="hidden sm:inline font-mono-meta text-[10px] uppercase tracking-widest text-[var(--text-muted)] ml-2">
-                {user.name}’s manual
-              </span>
-            </div>
+          <div className="flex items-center gap-2 shrink-0 select-none">
+            <QuillMark className="h-5 w-5 text-[var(--text-primary)]" />
+            <span className="font-serif-editorial text-[1.45rem] leading-none tracking-tight text-[var(--text-primary)]">
+              Etch
+            </span>
           </div>
 
           {/* Right Utility Controls */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => {
                 sound.tick(560);
                 setDark((d) => !d);
               }}
-              className="h-8 w-8 rounded-full border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+              className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
               title="Switch theme"
+              aria-label="Switch theme"
             >
-              {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
             <button
               type="button"
               onClick={handleLogout}
-              className="h-8 w-8 rounded-full border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-secondary)] hover:text-rose-600 hover:border-rose-500/30 transition-colors cursor-pointer"
+              className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
               title={`Sign out (${user.email})`}
+              aria-label="Sign out"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </div>
