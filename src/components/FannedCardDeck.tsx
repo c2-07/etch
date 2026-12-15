@@ -129,6 +129,7 @@ interface DeckCardProps<T extends DeckItem> {
   item: T;
   depth: number;
   totalCount: number;
+  deckHovered: boolean;
   transition: DeckTransition | null;
   liveWheelX: number;
   renderFront: (item: T, ctx: { isFront: boolean }) => React.ReactNode;
@@ -142,6 +143,7 @@ function DeckCard<T extends DeckItem>({
   item,
   depth,
   totalCount,
+  deckHovered,
   transition,
   liveWheelX,
   renderFront,
@@ -195,6 +197,19 @@ function DeckCard<T extends DeckItem>({
   let zIndex = Math.max(4, 30 - depth * 6);
   let motionDuration = IN_PHASE_MS / 1000;
   let motionEase: [number, number, number, number] = IN_EASE;
+
+  if (!transition && deckHovered) {
+    motionDuration = 0.26;
+    motionEase = OUT_EASE;
+    if (isFront) {
+      targetY = -6;
+      targetScale = 1.012;
+    } else if (depth <= 3) {
+      targetX = slot.x + depth * 3;
+      targetY = slot.y + depth;
+      targetRotate = slot.rotate + depth * 0.45;
+    }
+  }
 
   if (transition) {
     const isMoving = transition.movingId === item.id;
@@ -447,6 +462,7 @@ export function FannedCardDeck<T extends DeckItem>({
 }: FannedCardDeckProps<T>) {
   const [transition, setTransition] = useState<DeckTransition | null>(null);
   const [liveWheelX, setLiveWheelX] = useState(0);
+  const [deckHovered, setDeckHovered] = useState(false);
 
   const deckRef = useRef<HTMLDivElement | null>(null);
   const outTimerRef = useRef<number | null>(null);
@@ -617,7 +633,12 @@ export function FannedCardDeck<T extends DeckItem>({
   }, [enableKeyboard, goNext, goPrev]);
 
   return (
-    <div ref={deckRef} className={`relative touch-pan-y ${className}`}>
+    <div
+      ref={deckRef}
+      onMouseEnter={() => setDeckHovered(true)}
+      onMouseLeave={() => setDeckHovered(false)}
+      className={`relative touch-pan-y ${className}`}
+    >
       {/* Render in FIXED array order so React never moves DOM nodes and Framer Motion never drops frames */}
       {items.map((item, itemIdx) => {
         const depth = (itemIdx - safeIndex + count) % count;
@@ -627,6 +648,7 @@ export function FannedCardDeck<T extends DeckItem>({
             item={item}
             depth={depth}
             totalCount={count}
+            deckHovered={deckHovered}
             transition={transition}
             liveWheelX={depth === 0 ? liveWheelX : 0}
             renderFront={renderFront}
