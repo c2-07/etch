@@ -37,24 +37,30 @@ const SWIPE_VELOCITY_THRESHOLD = 400;
 
 const cardVariants = {
   enter: (dir: number) => ({
-    opacity: 0,
-    x: dir * 110,
-    scale: 0.96,
-    rotate: dir * 3,
+    opacity: 0.4,
+    x: dir === 1 ? 0 : -140,
+    y: dir === 1 ? 10 : 0,
+    scale: dir === 1 ? 0.955 : 0.97,
+    rotate: dir === 1 ? 0 : -5,
+    zIndex: 10,
   }),
   center: {
     opacity: 1,
     x: 0,
+    y: 0,
     scale: 1,
     rotate: 0,
+    zIndex: 20,
     transition: { type: 'spring' as const, stiffness: 320, damping: 28 },
   },
   exit: (dir: number) => ({
     opacity: 0,
-    x: -dir * 260,
+    x: -dir * 280,
+    y: 0,
     rotate: -dir * 10,
-    scale: 0.94,
-    transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const },
+    scale: 0.95,
+    zIndex: 30,
+    transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
   }),
 };
 
@@ -110,14 +116,14 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
       dragElastic={0.85}
       onDragEnd={handleDragEnd}
       whileDrag={{ cursor: 'grabbing' }}
-      className={`perspective-1200 relative z-10 ${
+      className={`perspective-1200 absolute inset-0 ${
         canSwipe && !flipped ? 'cursor-grab' : ''
       }`}
     >
       <motion.div
         animate={{ rotateY: flipped ? 180 : 0 }}
         transition={{ type: 'spring', stiffness: 220, damping: 24 }}
-        className="preserve-3d relative w-full min-h-[370px] sm:min-h-[395px]"
+        className="preserve-3d relative w-full h-full"
       >
         {/* FRONT FACE */}
         <div
@@ -365,21 +371,21 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
         </span>
       </div>
 
-      {/* Swipeable Stack Container */}
-      <div className="relative pb-6">
+      {/* Swipeable Stack Container with fixed height so exiting/entering cards overlap cleanly */}
+      <div className="relative h-[380px] sm:h-[405px] mb-7">
         {pinned.length > 2 && (
-          <div className="pointer-events-none absolute inset-x-8 top-5 bottom-0 rounded-3xl surface-card opacity-35 scale-[0.92]" />
+          <div className="pointer-events-none absolute inset-x-7 top-5 -bottom-4 rounded-3xl surface-card opacity-35 scale-[0.92]" />
         )}
 
         {nextCard && (
-          <div className="pointer-events-none absolute inset-x-3 top-2.5 bottom-3 rounded-3xl surface-card p-8 flex flex-col justify-center opacity-65 scale-[0.96]">
+          <div className="pointer-events-none absolute inset-x-3 top-2.5 -bottom-2 rounded-3xl surface-card p-8 flex flex-col justify-center opacity-65 scale-[0.96]">
             <p className="font-serif-editorial text-3xl text-[var(--text-muted)]/60 line-clamp-2">
               “{nextCard.statement}”
             </p>
           </div>
         )}
 
-        <AnimatePresence mode="popLayout" custom={direction}>
+        <AnimatePresence initial={false} custom={direction}>
           <SwipeCard
             key={current.id}
             entry={current}
