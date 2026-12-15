@@ -155,14 +155,15 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
   // Motion values for silky 1:1 mouse/trackpad horizontal slide on the front card
   const dragX = useMotionValue(0);
   const dragRotate = useTransform(dragX, [-200, 0, 200], [-5.5, 0, 5.5]);
-  const dragOpacity = useTransform(dragX, [-180, -70, 0, 70, 180], [0.25, 0.94, 1, 0.94, 0.25]);
 
   useEffect(() => {
     if (!isFront) {
       if (flipped) setFlipped(false);
+    }
+    if (!flightState) {
       dragX.set(0);
     }
-  }, [isFront, flipped, dragX]);
+  }, [isFront, flipped, flightState, dragX]);
 
   // Reflect live MacBook trackpad horizontal two-finger scroll directly onto front card
   useEffect(() => {
@@ -251,6 +252,7 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
     if (info.offset.x < -DRAG_COMMIT_PX || info.velocity.x < -DRAG_COMMIT_VEL) {
       onSendToBack(1, currentX);
     } else if (info.offset.x > DRAG_COMMIT_PX || info.velocity.x > DRAG_COMMIT_VEL) {
+      animate(dragX, 0, { duration: 0.28, ease: MAC_EASE });
       onBringFromBack(1, currentX);
     } else {
       animate(dragX, 0, { duration: 0.34, ease: MAC_EASE });
@@ -278,7 +280,7 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
         y: targetY,
         rotate: isFront && !flightState ? undefined : targetRotate,
         scale: targetScale,
-        opacity: isFront && !flightState ? undefined : targetOpacity,
+        opacity: targetOpacity,
       }}
       transition={
         instantRear
@@ -296,9 +298,7 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
       style={{
         zIndex,
         transformOrigin: '45% 88%',
-        ...(isFront && !flightState
-          ? { x: dragX, rotate: dragRotate, opacity: dragOpacity }
-          : {}),
+        ...(isFront && !flightState ? { x: dragX, rotate: dragRotate } : {}),
       }}
       drag={isFront && canInteract && totalCount > 1 && !flipped && !flightState ? 'x' : false}
       dragElastic={0.45}
