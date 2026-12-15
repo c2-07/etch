@@ -35,14 +35,14 @@ const FAN_SLOTS: [SlotPose, SlotPose, SlotPose, SlotPose] = [
   { x: 36, y: 20, rotate: 7.0, scale: 0.91, opacity: 0.56 },
 ];
 
-const SLIDE_PHASE_MS = 230;
+const SLIDE_PHASE_MS = 195;
 const DRAG_COMMIT_PX = 64;
 const DRAG_COMMIT_VEL = 280;
 const WHEEL_COMMIT_PX = 68;
-const WHEEL_COOLDOWN_MS = 460;
+const WHEEL_COOLDOWN_MS = 420;
 
 const SETTLE_TRANSITION = {
-  duration: 0.38,
+  duration: 0.3,
   ease: MAC_EASE,
 };
 
@@ -152,14 +152,12 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
   const draggedRef = useRef(false);
   const crossedThresholdRef = useRef(false);
 
-  // Motion values for silky 1:1 mouse/trackpad horizontal slide on the front card
+  // Motion values for silky 1:1 mouse/trackpad horizontal slide on the inner drag layer
   const dragX = useMotionValue(0);
-  const dragRotate = useTransform(dragX, [-200, 0, 200], [-5.5, 0, 5.5]);
+  const dragRotate = useTransform(dragX, [-200, 0, 200], [-4.5, 0, 4.5]);
 
   useEffect(() => {
-    if (!isFront) {
-      if (flipped) setFlipped(false);
-    }
+    if (!isFront && flipped) setFlipped(false);
     if (!flightState) {
       dragX.set(0);
     }
@@ -171,26 +169,9 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
     if (liveWheelX !== 0) {
       dragX.set(liveWheelX);
     } else if (!draggedRef.current && Math.abs(dragX.get()) > 0.5) {
-      animate(dragX, 0, { duration: 0.32, ease: MAC_EASE });
+      animate(dragX, 0, { duration: 0.28, ease: MAC_EASE });
     }
   }, [isFront, flightState, flipped, liveWheelX, dragX]);
-
-  // Smoothly finish slide-out from current dragX when flight begins
-  useEffect(() => {
-    if (!flightState) {
-      if (isFront) {
-        dragX.set(0);
-      }
-      return;
-    }
-    if (flightState.kind === 'toBack') {
-      const targetOutX =
-        flightState.startX !== 0
-          ? flightState.startX - flightState.dir * 95
-          : -flightState.dir * 125;
-      animate(dragX, targetOutX, { duration: SLIDE_PHASE_MS / 1000, ease: MAC_EASE });
-    }
-  }, [flightState, isFront, dragX]);
 
   const slot = FAN_SLOTS[Math.min(depth, 3)];
   let targetX = slot.x;
@@ -202,12 +183,9 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
 
   if (flightState) {
     if (flightState.kind === 'toBack') {
-      targetX =
-        flightState.startX !== 0
-          ? flightState.startX - flightState.dir * 95
-          : -flightState.dir * 125;
-      targetY = 4;
-      targetRotate = -flightState.dir * 4;
+      targetX = -flightState.dir * 110;
+      targetY = 3;
+      targetRotate = -flightState.dir * 3.5;
       targetScale = 0.975;
       targetOpacity = 0;
       zIndex = 40;
@@ -245,40 +223,54 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
     }, 65);
 
     if (!canInteract || totalCount <= 1) {
-      animate(dragX, 0, { duration: 0.32, ease: MAC_EASE });
+      animate(dragX, 0, { duration: 0.28, ease: MAC_EASE });
       return;
     }
 
     if (info.offset.x < -DRAG_COMMIT_PX || info.velocity.x < -DRAG_COMMIT_VEL) {
       onSendToBack(1, currentX);
     } else if (info.offset.x > DRAG_COMMIT_PX || info.velocity.x > DRAG_COMMIT_VEL) {
-      animate(dragX, 0, { duration: 0.28, ease: MAC_EASE });
+      animate(dragX, 0, { duration: 0.24, ease: MAC_EASE });
       onBringFromBack(1, currentX);
     } else {
-      animate(dragX, 0, { duration: 0.34, ease: MAC_EASE });
+      animate(dragX, 0, { duration: 0.28, ease: MAC_EASE });
     }
   };
 
-  const handleCardClick = () => {
+  const handleCardClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (draggedRef.current) return;
-    if (isFront) {
-      if (hasIncidents) {
-        sound.flip();
-        setFlipped((f) => !f);
-      } else if (totalCount > 1) {
-        onSendToBack(1, 0);
-      }
+    if (!isFront) {
+      if (totalCount > 1) onSelectBehind();
+      return;
+    }
+
+    // Side regions (~22% left/right) swipe previous/next; central region (~56%) toggles flip
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+
+    if (totalCount > 1 && !flipped && relX < 0.22) {
+      onBringFromBack(1, 0);
+      return;
+    }
+    if (totalCount > 1 && !flipped && relX > 0.78) {
+      onSendToBack(1, 0);
+      return;
+    }
+
+    if (hasIncidents) {
+      sound.flip();
+      setFlipped((f) => !f);
     } else if (totalCount > 1) {
-      onSelectBehind();
+      onSendToBack(1, 0);
     }
   };
 
   return (
     <motion.div
       animate={{
-        x: isFront && !flightState ? undefined : targetX,
+        x: targetX,
         y: targetY,
-        rotate: isFront && !flightState ? undefined : targetRotate,
+        rotate: targetRotate,
         scale: targetScale,
         opacity: targetOpacity,
       }}
@@ -289,7 +281,7 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
               y: { duration: 0 },
               rotate: { duration: 0 },
               scale: { duration: 0 },
-              opacity: { duration: 0.3, ease: MAC_EASE },
+              opacity: { duration: 0.28, ease: MAC_EASE },
             }
           : flightState
             ? { duration: SLIDE_PHASE_MS / 1000, ease: MAC_EASE }
@@ -298,31 +290,34 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
       style={{
         zIndex,
         transformOrigin: '45% 88%',
-        ...(isFront && !flightState ? { x: dragX, rotate: dragRotate } : {}),
       }}
-      drag={isFront && canInteract && totalCount > 1 && !flipped && !flightState ? 'x' : false}
-      dragElastic={0.45}
-      dragMomentum={false}
-      onDragStart={handleDragStart}
-      onDrag={handleDrag}
-      onDragEnd={handleDragEnd}
-      onClick={handleCardClick}
-      whileDrag={{ cursor: 'grabbing' }}
-      className={`perspective-1200 absolute inset-0 ${
-        !flipped
-          ? isFront
-            ? hasIncidents || totalCount > 1
-              ? 'cursor-pointer active:cursor-grabbing'
-              : ''
-            : 'cursor-pointer'
-          : 'cursor-pointer'
-      }`}
+      className="absolute inset-0"
     >
       <motion.div
-        animate={{ rotateY: flipped ? 180 : 0 }}
-        transition={MAC_FLIP}
-        className="preserve-3d relative w-full h-full"
+        style={isFront ? { x: dragX, rotate: dragRotate } : undefined}
+        drag={isFront && canInteract && totalCount > 1 && !flipped && !flightState ? 'x' : false}
+        dragElastic={0.45}
+        dragMomentum={false}
+        onDragStart={handleDragStart}
+        onDrag={handleDrag}
+        onDragEnd={handleDragEnd}
+        onClick={handleCardClick}
+        whileDrag={{ cursor: 'grabbing' }}
+        className={`perspective-1200 w-full h-full ${
+          !flipped
+            ? isFront
+              ? hasIncidents || totalCount > 1
+                ? 'cursor-pointer active:cursor-grabbing'
+                : ''
+              : 'cursor-pointer'
+            : 'cursor-pointer'
+        }`}
       >
+        <motion.div
+          animate={{ rotateY: flipped ? 180 : 0 }}
+          transition={MAC_FLIP}
+          className="preserve-3d relative w-full h-full"
+        >
         {/* FRONT FACE */}
         <div
           className={`group/card backface-hidden absolute inset-0 rounded-3xl p-7 sm:p-9 flex flex-col justify-between select-none transition-shadow duration-300 ${
@@ -440,6 +435,7 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
             </span>
           </div>
         </div>
+        </motion.div>
       </motion.div>
     </motion.div>
   );
@@ -639,8 +635,8 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
           </span>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
             {pinned.length > 1
-              ? 'Swipe to browse · Click card to read incident'
-              : 'Click card to read incident'}
+              ? 'Click edges or swipe to browse · Click center to flip'
+              : 'Click card to flip'}
           </p>
         </div>
 
