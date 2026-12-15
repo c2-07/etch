@@ -340,6 +340,7 @@ export function App() {
               transition={MAC_VIEW}
             >
               <PinnedSwipeDeck
+                userId={user.id}
                 entries={entries}
                 onUnpin={handleTogglePin}
                 onOpenComposer={() => {

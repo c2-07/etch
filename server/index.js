@@ -109,21 +109,39 @@ app.post('/api/auth/register', (req, res) => {
     'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
   ).run(id, name, email, hashPassword(password), now);
 
-  // Starter pinned etch so the home deck isn't empty on first sign-up
-  const starterId = `ent_${crypto.randomUUID().slice(0, 12)}`;
+  // Seed 2 starter pinned etches so first-time users can try both flipping & swiping immediately
+  const starter1 = `ent_${crypto.randomUUID().slice(0, 12)}`;
+  const starter2 = `ent_${crypto.randomUUID().slice(0, 12)}`;
   db.prepare(
     `INSERT INTO entries (id, user_id, statement, category, is_pinned, is_public, created_at, updated_at)
-     VALUES (?, ?, ?, 'principle', 1, 0, ?, ?)`
-  ).run(starterId, id, 'Be good at what you do.', now, now);
+     VALUES (?, ?, ?, NULL, 1, 0, ?, ?)`
+  ).run(starter1, id, 'Be good at what you do.', now, now);
 
   db.prepare(
     `INSERT INTO incidents (id, entry_id, title, story, emotion, happened_on, is_origin, created_at)
      VALUES (?, ?, ?, ?, NULL, ?, 1, ?)`
   ).run(
     `inc_${crypto.randomUUID().slice(0, 12)}`,
-    starterId,
+    starter1,
     '',
-    'Generic advice only sticks once you attach the exact moment in your own life that proved it true. Edit this card or add your own thoughts to pin on your home deck.',
+    'Generic advice only sticks once you attach the exact moment in your own life that proved it true. Edit this card or add your own thoughts anytime.',
+    now,
+    now
+  );
+
+  db.prepare(
+    `INSERT INTO entries (id, user_id, statement, category, is_pinned, is_public, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, 1, 0, ?, ?)`
+  ).run(starter2, id, 'Never send a sharp reply when you are tired or hungry.', now, now);
+
+  db.prepare(
+    `INSERT INTO incidents (id, entry_id, title, story, emotion, happened_on, is_origin, created_at)
+     VALUES (?, ?, ?, ?, NULL, ?, 1, ?)`
+  ).run(
+    `inc_${crypto.randomUUID().slice(0, 12)}`,
+    starter2,
+    '',
+    'Sleep on anything that makes your chest tighten — it almost always reads differently over morning coffee.',
     now,
     now
   );
@@ -169,21 +187,39 @@ app.post('/api/auth/guest', (req, res) => {
     'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
   ).run(id, name, email, hashPassword(crypto.randomBytes(24).toString('hex')), now);
 
-  // Give one starter pinned etch so the Pinned Deck feels alive immediately
-  const starterId = `ent_${crypto.randomUUID().slice(0, 12)}`;
+  // Seed 2 starter pinned etches so first-time guests can try both flipping & swiping immediately
+  const starter1 = `ent_${crypto.randomUUID().slice(0, 12)}`;
+  const starter2 = `ent_${crypto.randomUUID().slice(0, 12)}`;
   db.prepare(
     `INSERT INTO entries (id, user_id, statement, category, is_pinned, is_public, created_at, updated_at)
      VALUES (?, ?, ?, NULL, 1, 0, ?, ?)`
-  ).run(starterId, id, 'Be good at what you do.', now, now);
+  ).run(starter1, id, 'Be good at what you do.', now, now);
 
   db.prepare(
     `INSERT INTO incidents (id, entry_id, title, story, emotion, happened_on, is_origin, created_at)
      VALUES (?, ?, ?, ?, NULL, ?, 1, ?)`
   ).run(
     `inc_${crypto.randomUUID().slice(0, 12)}`,
-    starterId,
+    starter1,
     '',
     'Generic advice only sticks once you attach the exact moment in your own life that proved it true. Click + Add Etch anytime to save your own.',
+    now,
+    now
+  );
+
+  db.prepare(
+    `INSERT INTO entries (id, user_id, statement, category, is_pinned, is_public, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, 1, 0, ?, ?)`
+  ).run(starter2, id, 'Never send a sharp reply when you are tired or hungry.', now, now);
+
+  db.prepare(
+    `INSERT INTO incidents (id, entry_id, title, story, emotion, happened_on, is_origin, created_at)
+     VALUES (?, ?, ?, ?, NULL, ?, 1, ?)`
+  ).run(
+    `inc_${crypto.randomUUID().slice(0, 12)}`,
+    starter2,
+    '',
+    'Sleep on anything that makes your chest tighten — it almost always reads differently over morning coffee.',
     now,
     now
   );

@@ -8,10 +8,13 @@ import {
   type PanInfo,
 } from 'framer-motion';
 import {
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Pin,
   PinOff,
   Plus,
+  RotateCw,
   Sparkles,
 } from 'lucide-react';
 import type { Entry } from '../types';
@@ -58,6 +61,7 @@ function triggerHapticTick(pitch = 560) {
 }
 
 interface PinnedSwipeDeckProps {
+  userId: string;
   entries: Entry[];
   onUnpin: (entry: Entry) => Promise<void>;
   onOpenComposer: () => void;
@@ -127,6 +131,7 @@ interface SlideFanCardProps {
   onSendToBack: (dir?: 1 | -1, fromX?: number) => void;
   onBringFromBack: (dir?: 1 | -1, fromX?: number) => void;
   onSelectBehind: () => void;
+  onFlipped?: () => void;
   onUnpin: (entry: Entry) => Promise<void>;
 }
 
@@ -141,6 +146,7 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
   onSendToBack,
   onBringFromBack,
   onSelectBehind,
+  onFlipped,
   onUnpin,
 }) => {
   const [flipped, setFlipped] = useState(false);
@@ -260,6 +266,7 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
     if (hasIncidents) {
       sound.flip();
       setFlipped((f) => !f);
+      onFlipped?.();
     } else if (totalCount > 1) {
       onSendToBack(1, 0);
     }
@@ -442,6 +449,7 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
 };
 
 export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
+  userId,
   entries,
   onUnpin,
   onOpenComposer,
@@ -449,6 +457,30 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
 }) => {
   const pinned = entries.filter((e) => e.is_pinned);
   const [index, setIndex] = useState(0);
+  const [showGuide, setShowGuide] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(`etch_deck_guide_${userId}`) !== '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const dismissGuide = useCallback(() => {
+    setShowGuide(false);
+    try {
+      localStorage.setItem(`etch_deck_guide_${userId}`, '1');
+    } catch {
+      // ignore
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    try {
+      setShowGuide(localStorage.getItem(`etch_deck_guide_${userId}`) !== '1');
+    } catch {
+      setShowGuide(false);
+    }
+  }, [userId]);
 
   const [flight, setFlight] = useState<{
     id: string;
@@ -483,6 +515,7 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
       const topEntry = pinned[safeIndex];
       if (!topEntry) return;
       triggerHapticTick(540);
+      if (showGuide) dismissGuide();
       setLiveWheelX(0);
       setFlight({ id: topEntry.id, kind: 'toBack', dir, startX: fromX });
       flightTimerRef.current = window.setTimeout(() => {
@@ -502,6 +535,7 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
       const rearEntry = pinned[prevIdx];
       if (!rearEntry) return;
       triggerHapticTick(460);
+      if (showGuide) dismissGuide();
       setLiveWheelX(0);
       setFlight({ id: rearEntry.id, kind: 'toFront', dir, startX: fromX });
       flightTimerRef.current = window.setTimeout(() => {
@@ -667,9 +701,93 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
             onSendToBack={sendTopToBack}
             onBringFromBack={bringBackToFront}
             onSelectBehind={() => sendTopToBack(1, 0)}
+            onFlipped={() => {
+              if (showGuide) dismissGuide();
+            }}
             onUnpin={onUnpin}
           />
         ))}
+
+        {/* First-login visual coach overlay showing Swipe (edges) & Flip (center) zones */}
+        <AnimatePresence>
+          {showGuide && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.28, ease: MAC_EASE }}
+              className="pointer-events-none absolute inset-0 z-50 rounded-3xl overflow-hidden bg-[var(--bg-page)]/68 backdrop-blur-[2px] border border-[var(--accent-warm)]/35 flex flex-col justify-between"
+            >
+              {/* 3 Visual Gesture Zones */}
+              <div className="flex-1 grid grid-cols-[22%_56%_22%] items-center text-center">
+                {/* Left Edge Zone */}
+                <div className="h-full border-r border-dashed border-[var(--accent-warm)]/35 flex flex-col items-center justify-center gap-1.5 px-2">
+                  <motion.div
+                    animate={{ x: [0, -5, 0] }}
+                    transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+                    className="h-8 w-8 rounded-full bg-[var(--bg-surface)]/90 border border-[var(--border-hairline)] flex items-center justify-center text-[var(--accent-warm)] shadow-xs"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </motion.div>
+                  <span className="font-mono-meta text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Prev
+                  </span>
+                </div>
+
+                {/* Center Flip Zone */}
+                <div className="h-full flex flex-col items-center justify-center gap-2 px-4">
+                  <motion.div
+                    animate={{ rotateY: [0, 180, 360] }}
+                    transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
+                    className="h-10 w-10 rounded-2xl bg-[var(--bg-surface)]/95 border border-[var(--accent-warm)]/40 flex items-center justify-center text-[var(--accent-warm)] shadow-sm"
+                  >
+                    <RotateCw className="h-4 w-4" />
+                  </motion.div>
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      Click center to flip
+                    </p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Read the incident behind the thought
+                    </p>
+                  </div>
+                </div>
+
+                {/* Right Edge Zone */}
+                <div className="h-full border-l border-dashed border-[var(--accent-warm)]/35 flex flex-col items-center justify-center gap-1.5 px-2">
+                  <motion.div
+                    animate={{ x: [0, 5, 0] }}
+                    transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+                    className="h-8 w-8 rounded-full bg-[var(--bg-surface)]/90 border border-[var(--border-hairline)] flex items-center justify-center text-[var(--accent-warm)] shadow-xs"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </motion.div>
+                  <span className="font-mono-meta text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                    Next
+                  </span>
+                </div>
+              </div>
+
+              {/* Bottom Dismiss Bar */}
+              <div className="pointer-events-auto px-5 py-3 border-t border-[var(--border-hairline)]/80 bg-[var(--bg-surface)]/90 flex items-center justify-between gap-3">
+                <span className="text-[11px] text-[var(--text-secondary)]">
+                  Swipe or click either side to browse cards
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    sound.tick(560);
+                    dismissGuide();
+                  }}
+                  className="rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-3.5 py-1 text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                >
+                  Got it
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );
