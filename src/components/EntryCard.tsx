@@ -126,10 +126,10 @@ export const EntryCard: React.FC<EntryCardProps> = ({
                 sound.tick(entry.is_pinned ? 420 : 620);
                 onTogglePin(entry);
               }}
-              className={`h-7 w-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              className={`h-7 w-7 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer ${
                 entry.is_pinned
                   ? 'text-[var(--accent-warm)] bg-[var(--bg-subtle)]'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
               }`}
               title={entry.is_pinned ? 'Pinned on Home deck (click to unpin)' : 'Pin to Home deck'}
               aria-label={entry.is_pinned ? 'Unpin' : 'Pin'}
@@ -142,7 +142,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
                 sound.tick(520);
                 onEdit(entry);
               }}
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-all duration-200 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 cursor-pointer"
               title="Edit"
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -150,7 +150,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
             <button
               type="button"
               onClick={() => onDelete(entry)}
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-all duration-200 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 cursor-pointer"
               title="Delete"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -163,8 +163,14 @@ export const EntryCard: React.FC<EntryCardProps> = ({
           {entry.statement}
         </h3>
 
-        {/* Footer: Incident Drawer Toggle */}
-        <div className="mt-4 pt-3.5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3">
+        {/* Footer: Incident Drawer Toggle (revealed on hover on desktop, always visible when expanded) */}
+        <div
+          className={`mt-4 pt-3.5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3 transition-opacity duration-200 ${
+            expanded
+              ? 'opacity-100'
+              : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
