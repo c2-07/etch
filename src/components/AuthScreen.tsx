@@ -158,12 +158,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 {/* Front Face */}
                 <div className="backface-hidden absolute inset-0 surface-float rounded-2xl p-6 flex flex-col justify-between transition-transform duration-300 group-hover:-translate-y-0.5">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/12 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                      Principle
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-mono-meta text-[11px] text-[var(--text-muted)]">
+                    <span className="inline-flex items-center gap-1 font-mono-meta text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
                       <Pin className="h-3 w-3 text-[var(--accent-warm)]" /> Pinned
+                    </span>
+                    <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
+                      Nov 4, 2026
                     </span>
                   </div>
 

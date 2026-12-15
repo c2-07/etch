@@ -6,16 +6,11 @@ import {
   Plus,
   Trash2,
   Pencil,
-  ShieldAlert,
   Sparkles,
   Clock,
 } from 'lucide-react';
 import type { Entry } from '../types';
-import {
-  CATEGORY_META,
-  NEUTRAL_ACCENT,
-  formatIncidentTimestamp,
-} from '../lib/constants';
+import { formatIncidentTimestamp } from '../lib/constants';
 import { sound } from '../lib/sound';
 import { MAC_DRAWER, MAC_EASE, MAC_SPRING_SMOOTH } from '../lib/motion';
 
@@ -43,9 +38,6 @@ export const EntryCard: React.FC<EntryCardProps> = ({
   const [spot, setSpot] = useState({ x: 50, y: 50, active: false });
 
   const cardRef = useRef<HTMLDivElement>(null);
-  const cat = entry.category ? CATEGORY_META[entry.category] : null;
-  const isBoundary = entry.category === 'boundary';
-  const accentBorder = cat ? cat.accentBorder : NEUTRAL_ACCENT.accentBorder;
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = cardRef.current?.getBoundingClientRect();
@@ -82,7 +74,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.975, transition: { duration: 0.24, ease: MAC_EASE } }}
       transition={MAC_SPRING_SMOOTH}
-      className={`group relative rounded-2xl surface-card overflow-hidden transition-colors border-l-[3.5px] ${accentBorder}`}
+      className="group relative rounded-2xl surface-card overflow-hidden transition-colors"
     >
       {/* Subtle mouse-tracked paper sheen */}
       <div
@@ -97,22 +89,6 @@ export const EntryCard: React.FC<EntryCardProps> = ({
         {/* Top Metadata Row */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            {cat && (
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${cat.pillClass}`}
-              >
-                {isBoundary ? (
-                  <ShieldAlert className="h-3 w-3" />
-                ) : (
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: cat.dotColor }}
-                  />
-                )}
-                {cat.shortLabel}
-              </span>
-            )}
-
             <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
               {formatIncidentTimestamp(entry.created_at)}
             </span>

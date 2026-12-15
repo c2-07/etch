@@ -1,5 +1,3 @@
-export type Category = 'principle' | 'habit' | 'boundary' | 'lesson';
-
 export interface User {
   id: string;
   name: string;
@@ -27,7 +25,6 @@ export interface Entry {
   id: string;
   user_id: string;
   statement: string;
-  category: Category | null;
   is_pinned: boolean;
   created_at: string;
   updated_at: string;

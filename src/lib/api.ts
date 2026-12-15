@@ -1,4 +1,4 @@
-import type { Category, Entry, User, UserStats } from '../types';
+import type { Entry, User, UserStats } from '../types';
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
@@ -47,7 +47,6 @@ export const api = {
 
   createEntry: (payload: {
     statement: string;
-    category?: Category | null;
     is_pinned?: boolean;
     incident?: string;
   }) =>
@@ -60,7 +59,6 @@ export const api = {
     id: string,
     payload: Partial<{
       statement: string;
-      category: Category | null;
       is_pinned: boolean;
     }>
   ) =>

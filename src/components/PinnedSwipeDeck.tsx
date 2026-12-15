@@ -14,15 +14,10 @@ import {
   PinOff,
   Plus,
   RotateCw,
-  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import type { Entry } from '../types';
-import {
-  CATEGORY_META,
-  NEUTRAL_ACCENT,
-  formatIncidentTimestamp,
-} from '../lib/constants';
+import { formatIncidentTimestamp } from '../lib/constants';
 import { sound } from '../lib/sound';
 import { MAC_EASE, MAC_FLIP, MAC_SPRING_SMOOTH } from '../lib/motion';
 
@@ -138,9 +133,6 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
   const x = useMotionValue(0);
   const rotate = useTransform(x, [-260, 0, 260], [-9, 0, 9]);
 
-  const cat = entry.category ? CATEGORY_META[entry.category] : null;
-  const topBorderClass = cat ? cat.topBorder : NEUTRAL_ACCENT.topBorder;
-
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     if (!canSwipe) return;
     if (
@@ -180,29 +172,11 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
         className="preserve-3d relative w-full h-full"
       >
         {/* FRONT FACE */}
-        <div
-          className={`backface-hidden absolute inset-0 surface-float rounded-3xl p-7 sm:p-9 flex flex-col justify-between border-t-4 select-none ${topBorderClass}`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            {cat ? (
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${cat.pillClass}`}
-              >
-                {entry.category === 'boundary' ? (
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                ) : (
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: cat.dotColor }}
-                  />
-                )}
-                {cat.label}
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 font-mono-meta text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                <Pin className="h-3 w-3 text-[var(--accent-warm)]" /> Pinned
-              </span>
-            )}
+        <div className="backface-hidden absolute inset-0 surface-float rounded-3xl p-7 sm:p-9 flex flex-col justify-between select-none">
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 font-mono-meta text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              <Pin className="h-3 w-3 text-[var(--accent-warm)]" /> Pinned
+            </span>
 
             <button
               type="button"

@@ -14,8 +14,7 @@ import {
 import { api } from './lib/api';
 import { sound } from './lib/sound';
 import { MAC_SHEET, MAC_SPRING_CONTROL, MAC_VIEW } from './lib/motion';
-import { CATEGORY_META } from './lib/constants';
-import type { Category, Entry, User, UserStats } from './types';
+import type { Entry, User, UserStats } from './types';
 import { AuthScreen } from './components/AuthScreen';
 import { PinnedSwipeDeck } from './components/PinnedSwipeDeck';
 import { EntryCard } from './components/EntryCard';
@@ -37,7 +36,6 @@ export function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
 
   const [activeTab, setActiveTab] = useState<Tab>('home');
-  const [categoryFilter, setCategoryFilter] = useState<'all' | Category>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [composerOpen, setComposerOpen] = useState(false);
@@ -137,14 +135,12 @@ export function App() {
   const handleSaveEntry = async (payload: {
     id?: string;
     statement: string;
-    category: Category | null;
     is_pinned: boolean;
     incident?: string;
   }) => {
     if (payload.id) {
       const res = await api.updateEntry(payload.id, {
         statement: payload.statement,
-        category: payload.category,
         is_pinned: payload.is_pinned,
       });
       setEntries((prev) => prev.map((e) => (e.id === res.entry.id ? res.entry : e)));
@@ -153,7 +149,6 @@ export function App() {
     } else {
       const res = await api.createEntry({
         statement: payload.statement,
-        category: payload.category,
         is_pinned: payload.is_pinned,
         incident: payload.incident,
       });
@@ -241,7 +236,6 @@ export function App() {
   const filteredVaultEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return entries.filter((e) => {
-      if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
       if (!q) return true;
       if (e.statement.toLowerCase().includes(q)) return true;
       return e.incidents.some(
@@ -249,7 +243,7 @@ export function App() {
           inc.title.toLowerCase().includes(q) || inc.story.toLowerCase().includes(q)
       );
     });
-  }, [entries, categoryFilter, searchQuery]);
+  }, [entries, searchQuery]);
 
   if (!authChecked) {
     return (
@@ -397,39 +391,9 @@ export function App() {
                 )}
               </div>
 
-              {/* Filter Bar + Search */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {(['all', 'principle', 'habit', 'boundary', 'lesson'] as const).map((cat) => {
-                    const active = categoryFilter === cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          sound.tick(520);
-                          setCategoryFilter(cat);
-                        }}
-                        className={`relative z-10 isolate px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                          active
-                            ? 'text-[var(--accent-ink-fg)]'
-                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]'
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="vault-filter-pill"
-                            transition={MAC_SPRING_CONTROL}
-                            className="absolute inset-0 rounded-full bg-[var(--accent-ink)] -z-10"
-                          />
-                        )}
-                        {cat === 'all' ? 'All' : CATEGORY_META[cat].shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="relative sm:w-52">
+              {/* Search Bar */}
+              <div className="mb-6">
+                <div className="relative w-full sm:w-64">
                   <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     ref={searchInputRef}
@@ -452,7 +416,7 @@ export function App() {
               {filteredVaultEntries.length === 0 ? (
                 <div className="surface-card rounded-3xl p-10 text-center">
                   <p className="font-serif-editorial text-2xl text-[var(--text-primary)]">
-                    {searchQuery || categoryFilter !== 'all'
+                    {searchQuery
                       ? 'No matching notes found.'
                       : 'Your vault is waiting for its first thought.'}
                   </p>

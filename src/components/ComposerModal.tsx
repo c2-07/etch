@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Pin, ShieldAlert, CornerDownLeft } from 'lucide-react';
-import type { Category, Entry } from '../types';
-import { CATEGORY_META, EXAMPLE_PROMPTS } from '../lib/constants';
+import { X, Pin, CornerDownLeft } from 'lucide-react';
+import type { Entry } from '../types';
+import { EXAMPLE_PROMPTS } from '../lib/constants';
 import { sound } from '../lib/sound';
 import { MAC_SHEET } from '../lib/motion';
 
@@ -13,7 +13,6 @@ interface ComposerModalProps {
   onSave: (payload: {
     id?: string;
     statement: string;
-    category: Category | null;
     is_pinned: boolean;
     incident?: string;
   }) => Promise<void>;
@@ -27,7 +26,6 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 }) => {
   const [statement, setStatement] = useState('');
   const [incidentStory, setIncidentStory] = useState('');
-  const [category, setCategory] = useState<Category | null>(null);
   const [isPinned, setIsPinned] = useState(true);
 
   const [promptIdx, setPromptIdx] = useState(0);
@@ -38,13 +36,11 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
     if (!open) return;
     if (editingEntry) {
       setStatement(editingEntry.statement);
-      setCategory(editingEntry.category);
       setIsPinned(editingEntry.is_pinned);
       setIncidentStory('');
     } else {
       setStatement('');
       setIncidentStory('');
-      setCategory(null);
       setIsPinned(true);
     }
     setError('');
@@ -78,7 +74,6 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
       await onSave({
         id: editingEntry?.id,
         statement: statement.trim(),
-        category,
         is_pinned: isPinned,
         incident: !editingEntry && incidentStory.trim() ? incidentStory.trim() : undefined,
       });
@@ -139,7 +134,6 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Main thought — zero clutter */}
               <div>
                 <textarea
                   autoFocus
@@ -152,7 +146,6 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                 />
               </div>
 
-              {/* Optional incident — single quiet box, timestamped automatically */}
               {!editingEntry && (
                 <div>
                   <textarea
@@ -166,47 +159,12 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                 </div>
               )}
 
-              {/* Optional Type pills — click again to clear */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[11px] text-[var(--text-muted)] mr-1">Type (optional):</span>
-                {(Object.keys(CATEGORY_META) as Category[]).map((catKey) => {
-                  const meta = CATEGORY_META[catKey];
-                  const active = category === catKey;
-                  return (
-                    <button
-                      key={catKey}
-                      type="button"
-                      onClick={() => {
-                        sound.tick(active ? 420 : 560);
-                        setCategory(active ? null : catKey);
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${
-                        active
-                          ? 'border-[var(--accent-ink)] bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                          : 'border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-                      }`}
-                    >
-                      {catKey === 'boundary' ? (
-                        <ShieldAlert className="h-3 w-3" />
-                      ) : (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: meta.dotColor }}
-                        />
-                      )}
-                      {meta.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-
               {error && (
                 <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-700 dark:text-rose-300">
                   {error}
                 </div>
               )}
 
-              {/* Minimal footer actions */}
               <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--border-hairline)]">
                 <button
                   type="button"
