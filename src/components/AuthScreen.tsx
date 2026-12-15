@@ -10,9 +10,10 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { sound } from '../lib/sound';
-import { MAC_EASE, MAC_FLIP, MAC_SHEET, MAC_SPRING_CONTROL } from '../lib/motion';
+import { MAC_EASE, MAC_SHEET, MAC_SPRING_CONTROL } from '../lib/motion';
 import type { User, UserStats } from '../types';
 import { QuillMark } from './QuillMark';
+import { AutoFitQuote, FannedCardDeck, type DeckItem } from './FannedCardDeck';
 
 interface AuthScreenProps {
   onAuthenticated: (user: User, stats: UserStats) => void;
@@ -28,8 +29,7 @@ const HERO_WORDS = [
   'promise',
 ];
 
-interface DemoCard {
-  id: string;
+interface DemoCard extends DeckItem {
   statement: string;
   date: string;
   incidentDate: string;
@@ -40,6 +40,7 @@ interface DemoCard {
 const DEMO_CARDS: DemoCard[] = [
   {
     id: 'demo-1',
+    hasBackFace: true,
     statement: 'Be good at what you do.',
     date: 'Nov 4, 2026',
     incidentDate: 'Nov 4, 2026 · 4:12 PM',
@@ -49,6 +50,7 @@ const DEMO_CARDS: DemoCard[] = [
   },
   {
     id: 'demo-2',
+    hasBackFace: true,
     statement: 'Never send a sharp reply when you are tired or hungry.',
     date: 'Nov 19, 2026',
     incidentDate: 'Nov 19, 2026 · 11:40 PM',
@@ -58,6 +60,7 @@ const DEMO_CARDS: DemoCard[] = [
   },
   {
     id: 'demo-3',
+    hasBackFace: true,
     statement: 'Take a 15-minute walk without headphones before opening social apps.',
     date: 'Dec 2, 2026',
     incidentDate: 'Dec 2, 2026 · 7:35 AM',
@@ -67,150 +70,59 @@ const DEMO_CARDS: DemoCard[] = [
   },
 ];
 
-const DEMO_SLOTS = [
-  { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-  { x: 14, y: 7, rotate: 2.8, scale: 0.965, opacity: 0.92 },
-  { x: 26, y: 15, rotate: 5.4, scale: 0.93, opacity: 0.75 },
-];
-
 const HeroCardDemo: React.FC = () => {
   const [idx, setIdx] = useState(0);
-  const [flipped, setFlipped] = useState(false);
-  const [leavingId, setLeavingId] = useState<string | null>(null);
-
-  const advance = (dir: 1 | -1 = 1) => {
-    if (leavingId) return;
-    sound.tick(dir === 1 ? 540 : 460);
-    setFlipped(false);
-    const current = DEMO_CARDS[idx];
-    setLeavingId(current.id);
-    window.setTimeout(() => {
-      setIdx((i) => (i + dir + DEMO_CARDS.length) % DEMO_CARDS.length);
-      setLeavingId(null);
-    }, 185);
-  };
-
-  const ordered = DEMO_CARDS.map((_, offset) => ({
-    card: DEMO_CARDS[(idx + offset) % DEMO_CARDS.length],
-    depth: offset,
-  }));
 
   return (
     <div className="w-full max-w-[390px] mx-auto lg:mx-0">
-      <div className="relative h-[300px] sm:h-[320px] mr-6">
-        {ordered.map(({ card, depth }) => {
-          const isFront = depth === 0;
-          const isLeaving = leavingId === card.id;
-          const slot = DEMO_SLOTS[Math.min(depth, 2)];
+      <FannedCardDeck
+        items={DEMO_CARDS}
+        index={idx}
+        onIndexChange={setIdx}
+        className="h-[300px] sm:h-[320px] mr-6"
+        renderFront={(card) => (
+          <div className="p-6 sm:p-7 flex flex-col justify-between h-full">
+            <AutoFitQuote text={card.statement} compact />
 
-          return (
-            <motion.div
-              key={card.id}
-              animate={
-                isLeaving
-                  ? { x: -105, y: 3, rotate: -3.5, scale: 0.97, opacity: 0 }
-                  : {
-                      x: slot.x,
-                      y: slot.y,
-                      rotate: slot.rotate,
-                      scale: slot.scale,
-                      opacity: slot.opacity,
-                    }
-              }
-              transition={
-                isLeaving
-                  ? { duration: 0.185, ease: MAC_EASE }
-                  : { duration: 0.32, ease: MAC_EASE }
-              }
-              style={{
-                zIndex: isLeaving ? 40 : 30 - depth * 8,
-                transformOrigin: '45% 88%',
-              }}
-              onClick={(e) => {
-                if (!isFront) {
-                  advance(1);
-                  return;
-                }
-                if (flipped) {
-                  sound.flip();
-                  setFlipped(false);
-                  return;
-                }
-                const rect = e.currentTarget.getBoundingClientRect();
-                const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-                if (relX < 0.22) {
-                  advance(-1);
-                } else if (relX > 0.78) {
-                  advance(1);
-                } else {
-                  sound.flip();
-                  setFlipped(true);
-                }
-              }}
-              className="perspective-1200 absolute inset-0 cursor-pointer select-none"
-            >
-              <motion.div
-                animate={{ rotateY: isFront && flipped ? 180 : 0 }}
-                transition={MAC_FLIP}
-                className="preserve-3d relative w-full h-full"
-              >
-                {/* Front Face */}
-                <div
-                  className={`group/demo backface-hidden absolute inset-0 rounded-3xl p-6 sm:p-7 flex flex-col justify-between ${
-                    isFront ? 'surface-float' : 'surface-card'
-                  }`}
-                >
-                  <div className="flex-1 flex items-center">
-                    <p className="relative pl-[0.38em] font-serif-editorial text-[1.95rem] sm:text-[2.15rem] leading-[1.15] text-[var(--text-primary)]">
-                      <span aria-hidden="true" className="absolute left-0 top-0 select-none">
-                        “
-                      </span>
-                      {card.statement}”
-                    </p>
-                  </div>
+            <div className="pt-3.5 border-t border-[var(--border-hairline)] flex items-center justify-between text-[11px] text-[var(--text-muted)] shrink-0">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--text-muted)]/65 group-hover/card:text-[var(--accent-warm)] transition-colors" />
+              <span className="font-mono-meta">{card.date}</span>
+            </div>
+          </div>
+        )}
+        renderBack={(card) => (
+          <div className="p-6 sm:p-7 flex flex-col justify-between h-full overflow-hidden">
+            <div className="pb-3 border-b border-[var(--border-hairline)] shrink-0">
+              <span className="font-mono-meta text-[10px] uppercase tracking-wider text-[var(--accent-warm)]">
+                Why you wrote this
+              </span>
+            </div>
 
-                  <div className="pt-3.5 border-t border-[var(--border-hairline)] flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                    <Sparkles className="h-3.5 w-3.5 text-[var(--text-muted)]/65 group-hover/demo:text-[var(--accent-warm)] transition-colors" />
-                    <span className="font-mono-meta">{card.date}</span>
-                  </div>
-                </div>
+            <div className="flex-1 min-h-0 overflow-y-auto py-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono-meta text-[var(--text-muted)]">
+                <Clock className="h-3 w-3" />
+                <span>{card.incidentDate}</span>
+              </div>
+              <h4 className="mt-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                {card.incidentTitle}
+              </h4>
+              <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+                {card.incidentStory}
+              </p>
+            </div>
 
-                {/* Back Face: Real Origin Incident */}
-                <div className="backface-hidden rotate-y-180 absolute inset-0 surface-float rounded-3xl p-6 sm:p-7 flex flex-col justify-between overflow-hidden">
-                  <div className="pb-3 border-b border-[var(--border-hairline)] shrink-0">
-                    <span className="font-mono-meta text-[10px] uppercase tracking-wider text-[var(--accent-warm)]">
-                      Why you wrote this
-                    </span>
-                  </div>
-
-                  <div className="flex-1 min-h-0 overflow-y-auto py-3">
-                    <div className="flex items-center gap-1.5 text-[10px] font-mono-meta text-[var(--text-muted)]">
-                      <Clock className="h-3 w-3" />
-                      <span>{card.incidentDate}</span>
-                    </div>
-                    <h4 className="mt-1.5 text-xs font-semibold text-[var(--text-primary)]">
-                      {card.incidentTitle}
-                    </h4>
-                    <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
-                      {card.incidentStory}
-                    </p>
-                  </div>
-
-                  <div className="pt-3 border-t border-[var(--border-hairline)] shrink-0">
-                    <span className="block text-[11px] text-[var(--text-muted)] italic truncate">
-                      “{card.statement}”
-                    </span>
-                  </div>
-                </div>
-              </motion.div>
-            </motion.div>
-          );
-        })}
-      </div>
+            <div className="pt-3 border-t border-[var(--border-hairline)] shrink-0">
+              <span className="block text-[11px] text-[var(--text-muted)] italic truncate">
+                “{card.statement}”
+              </span>
+            </div>
+          </div>
+        )}
+      />
 
       {/* Quiet caption below demo stack */}
       <div className="mt-10 flex items-center justify-between px-1 mr-6 text-[11px] text-[var(--text-muted)]/80">
-        <span>Click center to flip · Edges to browse</span>
+        <span>Click center to flip · Swipe or edges to browse</span>
         <span className="font-mono-meta tabular-nums">
           {idx + 1} / {DEMO_CARDS.length}
         </span>
