@@ -7,10 +7,9 @@ interface SignatureFooterProps {
 }
 
 const SIGN_SPEED = 0.75;
-const QUILL_SIZE = 104;
-// Exact nib tip inside the 120x120 quill SVG is at (11, 110)
-const NIB_OFFSET_X = (11 / 120) * QUILL_SIZE;
-const NIB_OFFSET_Y = (110 / 120) * QUILL_SIZE;
+// Extra SVG viewBox room on the right so the resting feather quill lives inside the exact same SVG coordinate space
+const QUILL_PAD_RIGHT = 96;
+const QUILL_PAD_TOP = 18;
 
 function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -24,14 +23,13 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
   const [hasSigned, setHasSigned] = useState(false);
   const [isPenHovered, setIsPenHovered] = useState(false);
 
-  const svgRef = useRef<SVGSVGElement | null>(null);
   const strokeRefs = useRef<(SVGPathElement | null)[]>([]);
   const flourishRef = useRef<SVGPathElement | null>(null);
-  const quillWrapRef = useRef<HTMLDivElement | null>(null);
+  const quillGroupRef = useRef<SVGGElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const runIdRef = useRef<number>(0);
 
-  // Magnetic cursor attraction spring values when hovering near the pen
+  // Magnetic hover spring offset in SVG units (immediately zeroed via .jump(0) on click so it never drifts nib!)
   const rawMagX = useMotionValue(0);
   const rawMagY = useMotionValue(0);
   const rawMagRotate = useMotionValue(0);
@@ -39,38 +37,35 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
   const magY = useSpring(rawMagY, { stiffness: 220, damping: 20, mass: 0.6 });
   const magRotate = useSpring(rawMagRotate, { stiffness: 220, damping: 20, mass: 0.6 });
 
-  const resetMagnet = useCallback(() => {
+  const resetMagnetSmooth = useCallback(() => {
     rawMagX.set(0);
     rawMagY.set(0);
     rawMagRotate.set(0);
   }, [rawMagX, rawMagY, rawMagRotate]);
 
-  // Convert SVG viewBox coordinate (x, y) into pixel coordinates inside the signature container
-  const toLocalPx = useCallback(
-    (svgX: number, svgY: number) => {
-      const svg = svgRef.current;
-      if (!svg) return { px: 0, py: 0 };
-      const rect = svg.getBoundingClientRect();
-      return {
-        px: (svgX / signature.width) * rect.width,
-        py: (svgY / signature.height) * rect.height,
-      };
-    },
-    [signature.width, signature.height]
+  const snapMagnetZero = useCallback(() => {
+    rawMagX.jump(0);
+    rawMagY.jump(0);
+    rawMagRotate.jump(0);
+    magX.jump(0);
+    magY.jump(0);
+    magRotate.jump(0);
+  }, [rawMagX, rawMagY, rawMagRotate, magX, magY, magRotate]);
+
+  const restPos = useMemo(
+    () => ({ x: signature.width + 6, y: 74 }),
+    [signature.width]
   );
 
-  // Position the quill so its exact nib tip touches SVG coordinate (svgX, svgY)
-  const placeQuillAt = useCallback(
-    (svgX: number, svgY: number, tiltDeg = 0, liftY = 0) => {
-      const wrap = quillWrapRef.current;
-      if (!wrap) return;
-      const { px, py } = toLocalPx(svgX, svgY);
-      const tx = px - NIB_OFFSET_X;
-      const ty = py - NIB_OFFSET_Y + liftY;
-      wrap.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(1)}deg)`;
-    },
-    [toLocalPx]
-  );
+  // Place the quill nib tip directly at exact SVG coordinate (svgX, svgY) — 0.00px possible desync!
+  const placeQuillAt = useCallback((svgX: number, svgY: number, tiltDeg = 4, liftY = 0) => {
+    const g = quillGroupRef.current;
+    if (!g) return;
+    g.setAttribute(
+      'transform',
+      `translate(${svgX.toFixed(2)}, ${(svgY + liftY).toFixed(2)}) rotate(${tiltDeg.toFixed(2)})`
+    );
+  }, []);
 
   const resetInk = useCallback(() => {
     strokeRefs.current.forEach((el) => {
@@ -88,46 +83,31 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     }
   }, []);
 
-  const restPos = useMemo(
-    () => ({ x: signature.width + 6, y: 74 }),
-    [signature.width]
-  );
-
-  // Initialize resting quill pose & hidden ink paths
+  // Initialize resting pose & hidden ink paths on name change
   useEffect(() => {
     resetInk();
     placeQuillAt(restPos.x, restPos.y, 4, 0);
-    resetMagnet();
+    snapMagnetZero();
     setIsWriting(false);
     setHasSigned(false);
-
-    const onResize = () => {
-      if (!isWriting) {
-        placeQuillAt(restPos.x, restPos.y, 4, 0);
-      }
-    };
-    window.addEventListener('resize', onResize);
     return () => {
-      window.removeEventListener('resize', onResize);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, resetInk, placeQuillAt, restPos]);
+  }, [signature, resetInk, placeQuillAt, snapMagnetZero, restPos]);
 
   const startWriting = useCallback(() => {
-    const activeSpeed = SIGN_SPEED;
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
 
     const myRun = ++runIdRef.current;
-    resetMagnet();
+    snapMagnetZero();
+    setIsPenHovered(false);
     resetInk();
     setIsWriting(true);
     setHasSigned(false);
 
-    // Collect every real SVG path element + measured length
     const segments: {
       el: SVGPathElement;
       len: number;
@@ -144,16 +124,16 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       const len = Math.max(1, el.getTotalLength());
       const startPt = el.getPointAtLength(0);
       const endPt = el.getPointAtLength(len);
-      // Natural continuous writing speed scaled cleanly by stroke length
-      const baseDur = s.isDot ? 75 : Math.min(2800, Math.max(140, len * 2.65));
+      // Constant linear velocity across every stroke so nib and ink speed are 100% uniform
+      const baseDur = s.isDot ? 75 : Math.max(120, len * 2.65);
       const baseLift = idx === 0 ? 220 : s.liftMs ?? 24;
       segments.push({
         el,
         len,
         startPt,
         endPt,
-        durationMs: baseDur / activeSpeed,
-        liftMs: baseLift / activeSpeed,
+        durationMs: baseDur / SIGN_SPEED,
+        liftMs: baseLift / SIGN_SPEED,
         isDot: Boolean(s.isDot),
       });
     });
@@ -166,15 +146,14 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
         len,
         startPt: fEl.getPointAtLength(0),
         endPt: fEl.getPointAtLength(len),
-        durationMs: Math.min(460, Math.max(260, len * 1.9)) / activeSpeed,
-        liftMs: 110 / activeSpeed,
+        durationMs: Math.max(240, len * 1.9) / SIGN_SPEED,
+        liftMs: 110 / SIGN_SPEED,
         isDot: false,
       });
     }
 
     if (segments.length === 0) return;
 
-    // Build sequential timeline: [lift/move to start] -> [draw stroke] -> ... -> [settle to rest]
     type Phase =
       | {
           kind: 'move';
@@ -204,8 +183,8 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       const dist = Math.hypot(seg.startPt.x - prevX, seg.startPt.y - prevY);
       const moveDur =
         idx === 0
-          ? 250 / activeSpeed
-          : Math.min(180 / activeSpeed, Math.max(seg.liftMs, (dist * 0.85) / activeSpeed));
+          ? 240 / SIGN_SPEED
+          : Math.min(180 / SIGN_SPEED, Math.max(seg.liftMs, (dist * 0.85) / SIGN_SPEED));
 
       if (moveDur > 8 && dist > 1.5) {
         phases.push({
@@ -235,8 +214,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       prevY = seg.endPt.y;
     });
 
-    // Final settle back to resting spot right after signature
-    const settleDur = 240 / activeSpeed;
+    const settleDur = 230 / SIGN_SPEED;
     phases.push({
       kind: 'move',
       fromX: prevX,
@@ -255,7 +233,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       if (runIdRef.current !== myRun) return;
       const elapsed = now - startTime;
 
-      // Mark any completed draw phases fully drawn
+      // Keep completed strokes cleanly locked to 100% drawn
       for (const p of phases) {
         if (p.kind === 'draw' && elapsed >= p.endMs) {
           p.el.style.opacity = '1';
@@ -266,7 +244,8 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
       const activePhase = phases.find((p) => elapsed >= p.startMs && elapsed < p.endMs);
 
       if (activePhase) {
-        const rawT = (elapsed - activePhase.startMs) / Math.max(1, activePhase.endMs - activePhase.startMs);
+        const rawT =
+          (elapsed - activePhase.startMs) / Math.max(1, activePhase.endMs - activePhase.startMs);
         const t = Math.min(1, Math.max(0, rawT));
 
         if (activePhase.kind === 'move') {
@@ -277,18 +256,15 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
           const tilt = -4 + Math.sin(t * Math.PI) * 10;
           placeQuillAt(curX, curY, tilt, lift);
         } else {
-          // Ink flows directly out of the nib tip along the exact Bezier stroke
-          const eased = activePhase.isDot ? t : t;
-          const dist = eased * activePhase.len;
+          const dist = t * activePhase.len;
           activePhase.el.style.opacity = '1';
           activePhase.el.style.strokeDashoffset = `${Math.max(0, activePhase.len - dist)}`;
 
           const pt = activePhase.el.getPointAtLength(dist);
-          const ahead = activePhase.el.getPointAtLength(Math.min(activePhase.len, dist + 3));
+          const ahead = activePhase.el.getPointAtLength(Math.min(activePhase.len, dist + 2.5));
           const vx = ahead.x - pt.x;
           const vy = ahead.y - pt.y;
-          // Subtle wrist angle response to stroke direction
-          const tilt = Math.max(-18, Math.min(4, -9 + vx * 1.4 - vy * 0.9));
+          const tilt = Math.max(-16, Math.min(4, -8 + vx * 1.4 - vy * 0.9));
           placeQuillAt(pt.x, pt.y, tilt, 0);
         }
       }
@@ -304,9 +280,9 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [signature, resetInk, resetMagnet, placeQuillAt, restPos]);
+  }, [signature, resetInk, snapMagnetZero, placeQuillAt, restPos]);
 
-  const handlePenMouseMove = (e: React.MouseEvent<HTMLButtonElement>) => {
+  const handlePenMouseMove = (e: React.MouseEvent<SVGGElement>) => {
     if (isWriting) return;
     setIsPenHovered(true);
     const rect = e.currentTarget.getBoundingClientRect();
@@ -314,189 +290,163 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     const cy = rect.top + rect.height / 2;
     const dx = e.clientX - cx;
     const dy = e.clientY - cy;
-    rawMagX.set(Math.max(-22, Math.min(22, dx * 0.34)));
-    rawMagY.set(Math.max(-18, Math.min(18, dy * 0.34 - 4)));
-    rawMagRotate.set(Math.max(-16, Math.min(12, dx * 0.16 - 6)));
+    rawMagX.set(Math.max(-18, Math.min(18, dx * 0.28)));
+    rawMagY.set(Math.max(-14, Math.min(14, dy * 0.28 - 4)));
+    rawMagRotate.set(Math.max(-14, Math.min(10, dx * 0.14 - 5)));
   };
 
   const handlePenMouseLeave = () => {
     setIsPenHovered(false);
-    resetMagnet();
+    resetMagnetSmooth();
   };
 
-  const handleClick = () => {
-    startWriting();
-  };
-
-  const displayWidthPx = Math.min(340, Math.max(170, signature.width * 1.12));
+  const totalVbWidth = signature.width + QUILL_PAD_RIGHT;
+  const totalVbHeight = signature.height + QUILL_PAD_TOP;
+  const renderWidthPx = Math.min(440, Math.max(260, totalVbWidth * 1.1));
 
   return (
     <footer className="mt-16 pt-10 pb-8 border-t border-[var(--border-hairline)]/60 flex flex-col items-center justify-center select-none">
-      <div className="relative inline-flex items-center px-6 py-4">
-        {/* Signature Canvas Container (extra right space for resting feather quill) */}
-        <div
-          className="relative"
-          style={{
-            width: `${displayWidthPx}px`,
-            marginRight: '86px',
-          }}
+      <div
+        className="relative px-4 py-2"
+        style={{ width: `${renderWidthPx}px`, maxWidth: '100%' }}
+      >
+        <svg
+          viewBox={`0 ${-QUILL_PAD_TOP} ${totalVbWidth} ${totalVbHeight}`}
+          fill="none"
+          className="w-full h-auto overflow-visible block"
+          role="img"
+          aria-label={`${displayName} signature`}
         >
-          <svg
-            ref={svgRef}
-            viewBox={`0 0 ${signature.width} ${signature.height}`}
-            fill="none"
-            className="w-full h-auto overflow-visible block"
-            aria-hidden="true"
+          {/* Dimmed archival watermark of the signature when not yet signed */}
+          <g
+            stroke="var(--text-muted)"
+            strokeOpacity={hasSigned || isWriting ? 0.14 : 0.24}
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            {/* Dimmed archival watermark of the signature when not yet signed */}
-            <g
-              stroke="var(--text-muted)"
-              strokeOpacity={hasSigned || isWriting ? 0.14 : 0.24}
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="transition-opacity duration-300"
-            >
-              {signature.strokes.map((s, idx) => (
-                <path key={`guide-${idx}`} d={s.d} />
-              ))}
-              <path d={signature.flourishD} strokeOpacity="0.16" strokeWidth="1.25" />
-            </g>
+            {signature.strokes.map((s, idx) => (
+              <path key={`guide-${idx}`} d={s.d} />
+            ))}
+            <path d={signature.flourishD} strokeOpacity="0.16" strokeWidth="1.25" />
+          </g>
 
-            {/* Live Ink Strokes — drawn directly from the quill nib tip */}
-            <g
-              stroke="var(--text-primary)"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              {signature.strokes.map((s, idx) => (
-                <path
-                  key={`ink-${idx}`}
-                  ref={(el) => {
-                    strokeRefs.current[idx] = el;
-                  }}
-                  d={s.d}
-                  style={{ opacity: hasSigned ? 1 : 0 }}
-                />
-              ))}
-            </g>
+          {/* Live Ink Strokes — exact same SVG space as the quill nib! */}
+          <g
+            stroke="var(--text-primary)"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {signature.strokes.map((s, idx) => (
+              <path
+                key={`ink-${idx}`}
+                ref={(el) => {
+                  strokeRefs.current[idx] = el;
+                }}
+                d={s.d}
+              />
+            ))}
+          </g>
 
-            {/* Calligraphic Golden Ink Flourish */}
-            <path
-              ref={flourishRef}
-              d={signature.flourishD}
-              stroke="var(--accent-warm)"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              style={{ opacity: hasSigned ? 1 : 0 }}
-            />
-          </svg>
+          {/* Calligraphic Golden Ink Flourish */}
+          <path
+            ref={flourishRef}
+            d={signature.flourishD}
+            stroke="var(--accent-warm)"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+          />
 
-          {/* Big Feather Quill Pen — dimmed until hovered/signed, magnetically attracted on hover */}
-          <div
-            ref={quillWrapRef}
-            className="absolute top-0 left-0 will-change-transform"
-            style={{
-              width: `${QUILL_SIZE}px`,
-              height: `${QUILL_SIZE}px`,
-              transformOrigin: `${NIB_OFFSET_X}px ${NIB_OFFSET_Y}px`,
+          {/* Feather Quill Pen living INSIDE the exact same SVG coordinate system (nib tip at local 0,0) */}
+          <g
+            ref={quillGroupRef}
+            transform={`translate(${restPos.x}, ${restPos.y}) rotate(4)`}
+            onClick={isWriting ? undefined : startWriting}
+            onMouseMove={handlePenMouseMove}
+            onMouseLeave={handlePenMouseLeave}
+            role="button"
+            tabIndex={0}
+            aria-label={`Sign as ${displayName}`}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && !isWriting) {
+                e.preventDefault();
+                startWriting();
+              }
             }}
+            className={`outline-none transition-[opacity,filter] duration-300 ${
+              isWriting ? 'pointer-events-none' : 'cursor-pointer'
+            } ${
+              hasSigned || isWriting || isPenHovered
+                ? 'opacity-100 saturate-100'
+                : 'opacity-45 saturate-50'
+            }`}
           >
-            <button
-              type="button"
-              onClick={handleClick}
-              onMouseMove={handlePenMouseMove}
-              onMouseLeave={handlePenMouseLeave}
-              aria-label={`Sign as ${displayName}`}
-              className={`block w-full h-full p-0 bg-transparent border-0 focus:outline-none transition-[opacity,filter] duration-300 ${
-                isWriting ? 'pointer-events-none' : 'cursor-pointer'
-              } ${
-                hasSigned || isWriting || isPenHovered
-                  ? 'opacity-100 saturate-100'
-                  : 'opacity-45 saturate-50'
-              }`}
+            <motion.g
+              style={{
+                x: isWriting ? 0 : magX,
+                y: isWriting ? 0 : magY,
+                rotate: isWriting ? 0 : magRotate,
+              }}
             >
-              <motion.div
-                style={{ x: magX, y: magY, rotate: magRotate }}
-                className="w-full h-full"
-              >
-                <svg
-                  viewBox="0 0 120 120"
-                  fill="none"
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="w-full h-full drop-shadow-[0_6px_14px_rgba(0,0,0,0.14)] dark:drop-shadow-[0_8px_18px_rgba(0,0,0,0.48)]"
-                  aria-hidden="true"
-                >
-                  {/* Outer Feather Plume Silhouette */}
-                  <path
-                    d="M21 97 C 28 74, 42 52, 62 31 C 76 17, 94 9, 111 7 C 108 24, 100 41, 88 55 L 77 57 L 84 62 C 74 72, 63 80, 50 86 L 44 82 L 45 89 C 37 93, 29 96, 21 97 Z"
-                    fill="var(--bg-elevated)"
-                    stroke="var(--text-primary)"
-                    strokeWidth="1.6"
-                    strokeLinejoin="round"
-                  />
+              {/* Generous invisible hit area around the feather quill */}
+              <rect x="-12" y="-98" width="106" height="108" fill="transparent" />
 
-                  {/* Warm Inner Feather Shading */}
-                  <path
-                    d="M27 92 C 35 72, 50 51, 69 32 C 82 20, 96 13, 108 10 C 102 27, 90 46, 72 64 C 57 78, 41 87, 27 92 Z"
-                    fill="var(--accent-warm)"
-                    fillOpacity="0.14"
-                  />
-
-                  {/* Upper Feather Barb Lines */}
-                  <path
-                    d="M52 55 C 50 45, 53 37, 60 32 M64 43 C 64 33, 69 25, 76 20 M77 31 C 79 23, 85 17, 93 13 M40 70 C 37 61, 40 53, 46 47"
-                    stroke="var(--text-secondary)"
-                    strokeOpacity="0.45"
-                    strokeWidth="1.15"
-                    strokeLinecap="round"
-                  />
-
-                  {/* Lower Feather Barb Lines */}
-                  <path
-                    d="M57 59 C 67 59, 75 56, 82 50 M46 71 C 55 72, 64 69, 71 64 M36 82 C 44 83, 51 81, 57 77"
-                    stroke="var(--text-secondary)"
-                    strokeOpacity="0.4"
-                    strokeWidth="1.15"
-                    strokeLinecap="round"
-                  />
-
-                  {/* Central Feather Shaft (Rachis) */}
-                  <path
-                    d="M107 11 C 85 28, 56 56, 20 98"
-                    stroke="var(--text-primary)"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  />
-
-                  {/* Metallic Nib */}
-                  <path
-                    d="M19 94 L 26 101 L 11 110 L 19 94 Z"
-                    fill="var(--accent-warm)"
-                    stroke="var(--text-primary)"
-                    strokeWidth="1.4"
-                    strokeLinejoin="round"
-                  />
-
-                  {/* Nib Slit & Breather Hole */}
-                  <path
-                    d="M11 110 L 20 100"
-                    stroke="var(--bg-page)"
-                    strokeWidth="1"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="20.5" cy="99.5" r="1.4" fill="var(--bg-page)" />
-
-                  {/* Live ink glint at nib tip while writing */}
-                  {isWriting && (
-                    <circle cx="10.5" cy="110.5" r="2" fill="var(--accent-warm)" opacity="0.9" />
-                  )}
-                </svg>
-              </motion.div>
-            </button>
-          </div>
-        </div>
+              {/* Scale 0.86 & translate (-11, -110) places exact nib tip (11, 110) right at (0, 0)! */}
+              <g transform="scale(0.86) translate(-11, -110)">
+                <path
+                  d="M21 97 C 28 74, 42 52, 62 31 C 76 17, 94 9, 111 7 C 108 24, 100 41, 88 55 L 77 57 L 84 62 C 74 72, 63 80, 50 86 L 44 82 L 45 89 C 37 93, 29 96, 21 97 Z"
+                  fill="var(--bg-elevated)"
+                  stroke="var(--text-primary)"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M27 92 C 35 72, 50 51, 69 32 C 82 20, 96 13, 108 10 C 102 27, 90 46, 72 64 C 57 78, 41 87, 27 92 Z"
+                  fill="var(--accent-warm)"
+                  fillOpacity="0.14"
+                />
+                <path
+                  d="M52 55 C 50 45, 53 37, 60 32 M64 43 C 64 33, 69 25, 76 20 M77 31 C 79 23, 85 17, 93 13 M40 70 C 37 61, 40 53, 46 47"
+                  stroke="var(--text-secondary)"
+                  strokeOpacity="0.45"
+                  strokeWidth="1.15"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M57 59 C 67 59, 75 56, 82 50 M46 71 C 55 72, 64 69, 71 64 M36 82 C 44 83, 51 81, 57 77"
+                  stroke="var(--text-secondary)"
+                  strokeOpacity="0.4"
+                  strokeWidth="1.15"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M107 11 C 85 28, 56 56, 20 98"
+                  stroke="var(--text-primary)"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M19 94 L 26 101 L 11 110 L 19 94 Z"
+                  fill="var(--accent-warm)"
+                  stroke="var(--text-primary)"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M11 110 L 20 100"
+                  stroke="var(--bg-page)"
+                  strokeWidth="1"
+                  strokeLinecap="round"
+                />
+                <circle cx="20.5" cy="99.5" r="1.4" fill="var(--bg-page)" />
+                {isWriting && (
+                  <circle cx="11" cy="110" r="2.1" fill="var(--accent-warm)" opacity="0.95" />
+                )}
+              </g>
+            </motion.g>
+          </g>
+        </svg>
       </div>
     </footer>
   );

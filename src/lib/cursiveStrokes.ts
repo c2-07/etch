@@ -312,8 +312,11 @@ const GLYPHS: Record<string, GlyphDef> = {
     advance: 34,
     paths: [
       {
+        d: 'M 8 19 C 10 34, 8 51, 5 64',
+      },
+      {
         connectsOut: true,
-        d: 'M 8 19 C 10 34, 8 51, 5 64 M 1 25 C 10 11, 28 11, 29 24 C 30 34, 19 39, 10 40 C 22 40, 31 46, 29 57 C 27 66, 13 66, 6 61 C 15 65, 26 63, 34 56',
+        d: 'M 1 25 C 10 11, 28 11, 29 24 C 30 34, 19 39, 10 40 C 22 40, 31 46, 29 57 C 27 66, 13 66, 6 61 C 15 65, 26 63, 34 56',
       },
     ],
   },
@@ -355,8 +358,8 @@ const GLYPHS: Record<string, GlyphDef> = {
     paths: [
       {
         connectsOut: true,
-        // Sweeping copperplate cursive G with graceful loop
-        d: 'M 30 22 C 26 11, 12 13, 6 29 C 0 44, 4 63, 18 64 C 26 64, 31 54, 30 45 C 25 45, 20 46, 16 48 M 30 47 C 28 58, 29 64, 36 56',
+        // Single unbroken copperplate cursive G (zero internal M jumps!)
+        d: 'M 30 22 C 26 11, 12 13, 6 29 C 0 44, 4 63, 18 64 C 25 64, 30 55, 30 46 C 25 46, 20 47, 17 48 C 22 47, 27 47, 30 48 C 28 57, 29 64, 36 56',
       },
     ],
   },
@@ -436,9 +439,8 @@ const GLYPHS: Record<string, GlyphDef> = {
   P: {
     advance: 32,
     paths: [
-      {
-        d: 'M 13 16 C 10 33, 7 50, 4 64 M 2 24 C 13 11, 31 13, 31 27 C 31 40, 19 45, 9 43',
-      },
+      { d: 'M 13 16 C 10 33, 7 50, 4 64' },
+      { d: 'M 2 24 C 13 11, 31 13, 31 27 C 31 40, 19 45, 9 43' },
     ],
   },
   Q: {
@@ -456,9 +458,10 @@ const GLYPHS: Record<string, GlyphDef> = {
   R: {
     advance: 34,
     paths: [
+      { d: 'M 13 16 C 10 33, 7 50, 4 64' },
       {
         connectsOut: true,
-        d: 'M 13 16 C 10 33, 7 50, 4 64 M 2 24 C 13 11, 30 13, 30 26 C 30 37, 19 42, 10 42 C 18 45, 23 56, 28 63 C 30 65, 32 61, 34 56',
+        d: 'M 2 24 C 13 11, 30 13, 30 26 C 30 37, 19 42, 10 42 C 18 45, 23 56, 28 63 C 30 65, 32 61, 34 56',
       },
     ],
   },
