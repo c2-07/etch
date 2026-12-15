@@ -18,7 +18,7 @@ import { formatIncidentTimestamp } from '../lib/constants';
 import { sound } from '../lib/sound';
 import { MAC_EASE, MAC_FLIP, MAC_SPRING_CONTROL, MAC_SPRING_SMOOTH } from '../lib/motion';
 
-export type DeckStyle = 'tuck' | 'fan' | 'lift' | 'toss';
+export type FanVariant = 'peel' | 'glide' | 'arc' | 'slide';
 
 interface SlotPose {
   x: number;
@@ -28,82 +28,146 @@ interface SlotPose {
   opacity: number;
 }
 
-interface StyleConfig {
-  id: DeckStyle;
+interface FanConfig {
+  id: FanVariant;
   label: string;
   description: string;
-  /** Resting poses for depth 0 (top), 1, 2, 3+ */
+  /** Cohesive unidirectional fan slots so cards step smoothly forward without zig-zagging */
   slots: [SlotPose, SlotPose, SlotPose, SlotPose];
-  /** Mid-flight pose when pulling top card out to send behind */
-  outPose: (dir: 1 | -1) => { x: number; y: number; rotate: number; scale: number };
-  /** Mid-flight pose when pulling back card out to bring to front */
-  pullPose: (dir: 1 | -1) => { x: number; y: number; rotate: number; scale: number };
+  /** Outgoing flight pose when front card leaves to back */
+  outPose: (dir: 1 | -1) => {
+    x: number;
+    y: number;
+    rotate: number;
+    scale: number;
+    opacity: number;
+  };
+  /** Incoming pull pose when rear card comes forward */
+  pullPose: (dir: 1 | -1) => {
+    x: number;
+    y: number;
+    rotate: number;
+    scale: number;
+    opacity: number;
+  };
+  /** If true, card fades out on exit & teleports silently to rear slot (zero boomerang travel) */
+  fadeReinsert?: boolean;
   phaseMs: number;
   settleTransition:
     | typeof MAC_SPRING_SMOOTH
-    | { type: 'spring'; stiffness: number; damping: number; mass: number };
+    | { duration: number; ease: typeof MAC_EASE };
 }
 
-const DECK_STYLES: Record<DeckStyle, StyleConfig> = {
-  tuck: {
-    id: 'tuck',
-    label: 'Tuck',
-    description: 'Classic playing-card shuffle to the back',
-    slots: [
-      { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-      { x: 18, y: 10, rotate: 3.4, scale: 0.96, opacity: 0.94 },
-      { x: -14, y: 18, rotate: -2.8, scale: 0.92, opacity: 0.82 },
-      { x: 6, y: 24, rotate: 1.5, scale: 0.88, opacity: 0.55 },
-    ],
-    outPose: (dir) => ({ x: -dir * 235, y: -10, rotate: -dir * 11, scale: 0.96 }),
-    pullPose: (dir) => ({ x: dir * 215, y: -8, rotate: dir * 9, scale: 0.96 }),
-    phaseMs: 210,
-    settleTransition: MAC_SPRING_SMOOTH,
-  },
-  fan: {
-    id: 'fan',
-    label: 'Fan',
-    description: 'Hand-of-cards fanned arc',
-    slots: [
-      { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-      { x: 30, y: 10, rotate: 5.5, scale: 0.955, opacity: 0.94 },
-      { x: -26, y: 14, rotate: -5, scale: 0.915, opacity: 0.82 },
-      { x: 16, y: 20, rotate: 3, scale: 0.875, opacity: 0.55 },
-    ],
-    outPose: (dir) => ({ x: -dir * 265, y: 26, rotate: -dir * 18, scale: 0.95 }),
-    pullPose: (dir) => ({ x: dir * 245, y: 22, rotate: dir * 15, scale: 0.95 }),
+const FAN_SLOTS_CLASSIC: [SlotPose, SlotPose, SlotPose, SlotPose] = [
+  { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
+  { x: 18, y: 7, rotate: 3.4, scale: 0.965, opacity: 0.94 },
+  { x: 34, y: 15, rotate: 6.4, scale: 0.93, opacity: 0.8 },
+  { x: 48, y: 23, rotate: 9.0, scale: 0.895, opacity: 0.55 },
+];
+
+const FAN_SLOTS_TIGHT: [SlotPose, SlotPose, SlotPose, SlotPose] = [
+  { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
+  { x: 14, y: 6, rotate: 2.6, scale: 0.97, opacity: 0.95 },
+  { x: 26, y: 13, rotate: 5.0, scale: 0.94, opacity: 0.82 },
+  { x: 36, y: 20, rotate: 7.2, scale: 0.91, opacity: 0.58 },
+];
+
+const FAN_VARIANTS: Record<FanVariant, FanConfig> = {
+  peel: {
+    id: 'peel',
+    label: 'Peel',
+    description: 'Airy peel-off with zero cross-screen boomerang',
+    slots: FAN_SLOTS_CLASSIC,
+    outPose: (dir) => ({
+      x: -dir * 135,
+      y: 8,
+      rotate: -dir * 6.5,
+      scale: 0.96,
+      opacity: 0,
+    }),
+    pullPose: (dir) => ({
+      x: -dir * 120,
+      y: 6,
+      rotate: -dir * 5.5,
+      scale: 0.96,
+      opacity: 0,
+    }),
+    fadeReinsert: true,
     phaseMs: 220,
+    settleTransition: { duration: 0.36, ease: MAC_EASE },
+  },
+  glide: {
+    id: 'glide',
+    label: 'Glide',
+    description: 'Gentle side glide & soft tuck behind the fan',
+    slots: FAN_SLOTS_CLASSIC,
+    outPose: (dir) => ({
+      x: -dir * 185,
+      y: 10,
+      rotate: -dir * 7.5,
+      scale: 0.95,
+      opacity: 0.72,
+    }),
+    pullPose: (dir) => ({
+      x: dir * 165,
+      y: 8,
+      rotate: dir * 6.5,
+      scale: 0.95,
+      opacity: 0.78,
+    }),
+    phaseMs: 230,
     settleTransition: MAC_SPRING_SMOOTH,
   },
-  lift: {
-    id: 'lift',
-    label: 'Lift',
-    description: 'Vertical peel and tuck underneath',
+  arc: {
+    id: 'arc',
+    label: 'Arc',
+    description: 'Pivoted hand-of-cards sweep around the bottom edge',
     slots: [
       { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-      { x: 8, y: 16, rotate: 2.1, scale: 0.96, opacity: 0.94 },
-      { x: -8, y: 28, rotate: -2.1, scale: 0.92, opacity: 0.82 },
-      { x: 4, y: 38, rotate: 1.2, scale: 0.88, opacity: 0.55 },
+      { x: 22, y: 9, rotate: 4.4, scale: 0.96, opacity: 0.93 },
+      { x: 42, y: 19, rotate: 8.2, scale: 0.92, opacity: 0.78 },
+      { x: 58, y: 29, rotate: 11.4, scale: 0.88, opacity: 0.5 },
     ],
-    outPose: (dir) => ({ x: -dir * 45, y: -155, rotate: -dir * 5, scale: 0.93 }),
-    pullPose: (dir) => ({ x: dir * 45, y: 135, rotate: dir * 4, scale: 0.93 }),
-    phaseMs: 215,
-    settleTransition: MAC_SPRING_SMOOTH,
+    outPose: (dir) => ({
+      x: -dir * 215,
+      y: 34,
+      rotate: -dir * 13,
+      scale: 0.94,
+      opacity: 0.35,
+    }),
+    pullPose: (dir) => ({
+      x: dir * 190,
+      y: 28,
+      rotate: dir * 11,
+      scale: 0.94,
+      opacity: 0.5,
+    }),
+    fadeReinsert: true,
+    phaseMs: 250,
+    settleTransition: { duration: 0.4, ease: MAC_EASE },
   },
-  toss: {
-    id: 'toss',
-    label: 'Toss',
-    description: 'Crisp springy desk-card flick',
-    slots: [
-      { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-      { x: -16, y: 10, rotate: -3.8, scale: 0.96, opacity: 0.94 },
-      { x: 20, y: 16, rotate: 4.2, scale: 0.92, opacity: 0.82 },
-      { x: -8, y: 23, rotate: -2, scale: 0.88, opacity: 0.55 },
-    ],
-    outPose: (dir) => ({ x: -dir * 285, y: -24, rotate: -dir * 16, scale: 0.95 }),
-    pullPose: (dir) => ({ x: dir * 255, y: -18, rotate: dir * 14, scale: 0.95 }),
-    phaseMs: 185,
-    settleTransition: { type: 'spring', stiffness: 320, damping: 24, mass: 0.85 },
+  slide: {
+    id: 'slide',
+    label: 'Slide',
+    description: 'Tight, crisp minimal slip for fast browsing',
+    slots: FAN_SLOTS_TIGHT,
+    outPose: (dir) => ({
+      x: -dir * 110,
+      y: 3,
+      rotate: -dir * 3.5,
+      scale: 0.975,
+      opacity: 0,
+    }),
+    pullPose: (dir) => ({
+      x: -dir * 95,
+      y: 3,
+      rotate: -dir * 3,
+      scale: 0.975,
+      opacity: 0,
+    }),
+    fadeReinsert: true,
+    phaseMs: 175,
+    settleTransition: { duration: 0.28, ease: MAC_EASE },
   },
 };
 
@@ -114,8 +178,8 @@ interface PinnedSwipeDeckProps {
   onJumpToVault: () => void;
 }
 
-const SWIPE_OFFSET_THRESHOLD = 85;
-const SWIPE_VELOCITY_THRESHOLD = 380;
+const SWIPE_OFFSET_THRESHOLD = 80;
+const SWIPE_VELOCITY_THRESHOLD = 360;
 
 interface AutoFitQuoteProps {
   text: string;
@@ -169,12 +233,13 @@ const AutoFitQuote: React.FC<AutoFitQuoteProps> = ({ text }) => {
   );
 };
 
-interface PhysicalCardProps {
+interface FanCardProps {
   entry: Entry;
   depth: number;
   totalCount: number;
-  styleCfg: StyleConfig;
+  cfg: FanConfig;
   flightState: { kind: 'toBack' | 'toFront'; dir: 1 | -1 } | null;
+  instantRear: boolean;
   canInteract: boolean;
   onSendToBack: (dir?: 1 | -1) => void;
   onBringFromBack: (dir?: 1 | -1) => void;
@@ -182,12 +247,13 @@ interface PhysicalCardProps {
   onUnpin: (entry: Entry) => Promise<void>;
 }
 
-const PhysicalCard: React.FC<PhysicalCardProps> = ({
+const FanCard: React.FC<FanCardProps> = ({
   entry,
   depth,
   totalCount,
-  styleCfg,
+  cfg,
   flightState,
+  instantRear,
   canInteract,
   onSendToBack,
   onBringFromBack,
@@ -204,12 +270,11 @@ const PhysicalCard: React.FC<PhysicalCardProps> = ({
   }, [isFront, flipped]);
 
   const dragX = useMotionValue(0);
-  const dragRotate = useTransform(dragX, [-260, 0, 260], [-10, 0, 10]);
+  const dragRotate = useTransform(dragX, [-240, 0, 240], [-8, 0, 8]);
 
   const slotIdx = Math.min(depth, 3);
-  const slot = styleCfg.slots[slotIdx];
+  const slot = cfg.slots[slotIdx];
 
-  // Compute target pose & z-index
   let targetX = slot.x;
   let targetY = slot.y;
   let targetRotate = slot.rotate;
@@ -219,21 +284,21 @@ const PhysicalCard: React.FC<PhysicalCardProps> = ({
 
   if (flightState) {
     if (flightState.kind === 'toBack') {
-      const out = styleCfg.outPose(flightState.dir);
+      const out = cfg.outPose(flightState.dir);
       targetX = out.x;
       targetY = out.y;
       targetRotate = out.rotate;
       targetScale = out.scale;
-      targetOpacity = 0.96;
+      targetOpacity = out.opacity;
       zIndex = 40;
     } else {
-      const pull = styleCfg.pullPose(flightState.dir);
+      const pull = cfg.pullPose(flightState.dir);
       targetX = pull.x;
       targetY = pull.y;
       targetRotate = pull.rotate;
       targetScale = pull.scale;
-      targetOpacity = 0.96;
-      zIndex = 5;
+      targetOpacity = pull.opacity;
+      zIndex = 38;
     }
   }
 
@@ -280,17 +345,26 @@ const PhysicalCard: React.FC<PhysicalCardProps> = ({
         opacity: targetOpacity,
       }}
       transition={
-        flightState
-          ? { duration: styleCfg.phaseMs / 1000, ease: MAC_EASE }
-          : styleCfg.settleTransition
+        instantRear
+          ? {
+              x: { duration: 0 },
+              y: { duration: 0 },
+              rotate: { duration: 0 },
+              scale: { duration: 0 },
+              opacity: { duration: 0.28, ease: MAC_EASE },
+            }
+          : flightState
+            ? { duration: cfg.phaseMs / 1000, ease: MAC_EASE }
+            : cfg.settleTransition
       }
       style={{
         zIndex,
+        transformOrigin: '45% 88%',
         ...(isFront && !flightState ? { x: dragX, rotate: dragRotate } : {}),
       }}
       drag={isFront && canInteract && totalCount > 1 && !flipped && !flightState ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
-      dragElastic={0.85}
+      dragElastic={0.82}
       dragTransition={{ bounceStiffness: 260, bounceDamping: 32 }}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
@@ -455,14 +529,14 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
 }) => {
   const pinned = entries.filter((e) => e.is_pinned);
   const [index, setIndex] = useState(0);
-  const [deckStyle, setDeckStyle] = useState<DeckStyle>(() => {
+  const [fanVariant, setFanVariant] = useState<FanVariant>(() => {
     try {
-      const saved = localStorage.getItem('etch_deck_style') as DeckStyle | null;
-      if (saved && saved in DECK_STYLES) return saved;
+      const saved = localStorage.getItem('etch_fan_variant') as FanVariant | null;
+      if (saved && saved in FAN_VARIANTS) return saved;
     } catch {
       // ignore
     }
-    return 'tuck';
+    return 'peel';
   });
 
   const [flight, setFlight] = useState<{
@@ -470,26 +544,28 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
     kind: 'toBack' | 'toFront';
     dir: 1 | -1;
   } | null>(null);
+  const [reinsertedId, setReinsertedId] = useState<string | null>(null);
   const flightTimerRef = useRef<number | null>(null);
+  const clearReinsertRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem('etch_deck_style', deckStyle);
+      localStorage.setItem('etch_fan_variant', fanVariant);
     } catch {
       // ignore
     }
-  }, [deckStyle]);
+  }, [fanVariant]);
 
   useEffect(() => {
     return () => {
       if (flightTimerRef.current) window.clearTimeout(flightTimerRef.current);
+      if (clearReinsertRef.current) window.clearTimeout(clearReinsertRef.current);
     };
   }, []);
 
-  const styleCfg = DECK_STYLES[deckStyle];
+  const cfg = FAN_VARIANTS[fanVariant];
   const safeIndex = pinned.length > 0 ? ((index % pinned.length) + pinned.length) % pinned.length : 0;
 
-  // Send top card physically out, then drop behind to the back of the deck
   const sendTopToBack = useCallback(
     (dir: 1 | -1 = 1) => {
       if (pinned.length <= 1 || flight) return;
@@ -498,14 +574,17 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
       sound.tick(540);
       setFlight({ id: topEntry.id, kind: 'toBack', dir });
       flightTimerRef.current = window.setTimeout(() => {
+        if (cfg.fadeReinsert) {
+          setReinsertedId(topEntry.id);
+          clearReinsertRef.current = window.setTimeout(() => setReinsertedId(null), 60);
+        }
         setIndex((i) => (i + 1) % pinned.length);
         setFlight(null);
-      }, styleCfg.phaseMs);
+      }, cfg.phaseMs);
     },
-    [pinned, safeIndex, flight, styleCfg.phaseMs]
+    [pinned, safeIndex, flight, cfg.phaseMs, cfg.fadeReinsert]
   );
 
-  // Pull the rear card out from behind and swing it onto the front of the deck
   const bringBackToFront = useCallback(
     (dir: 1 | -1 = 1) => {
       if (pinned.length <= 1 || flight) return;
@@ -517,9 +596,9 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
       flightTimerRef.current = window.setTimeout(() => {
         setIndex(prevIdx);
         setFlight(null);
-      }, styleCfg.phaseMs);
+      }, cfg.phaseMs);
     },
-    [pinned, safeIndex, flight, styleCfg.phaseMs]
+    [pinned, safeIndex, flight, cfg.phaseMs]
   );
 
   useEffect(() => {
@@ -577,7 +656,6 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
     );
   }
 
-  // Order cards starting from safeIndex, keeping stable React keys by entry.id
   const ordered = pinned.map((_, offset) => ({
     entry: pinned[(safeIndex + offset) % pinned.length],
     depth: offset,
@@ -585,7 +663,7 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
 
   return (
     <div className="mx-auto w-full">
-      {/* Header: Title + Animation Style Chooser + Counter */}
+      {/* Header: Title + Fan Variation Chooser + Counter */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6 px-1">
         <div>
           <span className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--accent-warm)]">
@@ -599,24 +677,24 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Card Animation Style Chooser */}
+          {/* Fan Variation Chooser */}
           {pinned.length > 1 && (
             <div
               role="group"
-              aria-label="Card shuffle animation style"
+              aria-label="Fan animation variation"
               className="inline-flex items-center p-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)]"
             >
-              {(Object.keys(DECK_STYLES) as DeckStyle[]).map((styleKey) => {
-                const active = deckStyle === styleKey;
-                const cfg = DECK_STYLES[styleKey];
+              {(Object.keys(FAN_VARIANTS) as FanVariant[]).map((key) => {
+                const active = fanVariant === key;
+                const v = FAN_VARIANTS[key];
                 return (
                   <button
-                    key={styleKey}
+                    key={key}
                     type="button"
-                    title={cfg.description}
+                    title={v.description}
                     onClick={() => {
                       sound.tick(540);
-                      setDeckStyle(styleKey);
+                      setFanVariant(key);
                     }}
                     className={`relative z-10 isolate px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
                       active
@@ -626,12 +704,12 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
                   >
                     {active && (
                       <motion.span
-                        layoutId="deck-style-pill"
+                        layoutId="fan-variant-pill"
                         transition={MAC_SPRING_CONTROL}
                         className="absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-2xs -z-10"
                       />
                     )}
-                    {cfg.label}
+                    {v.label}
                   </button>
                 );
               })}
@@ -644,16 +722,17 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
         </div>
       </div>
 
-      {/* Real Physical Stacked Cards — cards behind visibly peek & tilt */}
-      <div className="relative h-[380px] sm:h-[400px] mb-8 mx-2 sm:mx-4">
+      {/* Unidirectional Fanned Card Stack */}
+      <div className="relative h-[380px] sm:h-[400px] mb-10 mr-8 sm:mr-12 ml-1">
         {ordered.map(({ entry, depth }) => (
-          <PhysicalCard
+          <FanCard
             key={entry.id}
             entry={entry}
             depth={depth}
             totalCount={pinned.length}
-            styleCfg={styleCfg}
+            cfg={cfg}
             flightState={flight?.id === entry.id ? { kind: flight.kind, dir: flight.dir } : null}
+            instantRear={reinsertedId === entry.id}
             canInteract={!flight}
             onSendToBack={sendTopToBack}
             onBringFromBack={bringBackToFront}
