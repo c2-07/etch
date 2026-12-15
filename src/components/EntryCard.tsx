@@ -64,17 +64,23 @@ export const EntryCard: React.FC<EntryCardProps> = ({
     }
   };
 
+  const hasIncidents = entry.incidents.length > 0;
+
   return (
     <motion.article
       layout
       ref={cardRef}
+      onClick={() => {
+        sound.flip();
+        setExpanded((v) => !v);
+      }}
       onMouseMove={handleMouseMove}
       onMouseLeave={() => setSpot((s) => ({ ...s, active: false }))}
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.975, transition: { duration: 0.24, ease: MAC_EASE } }}
       transition={MAC_SPRING_SMOOTH}
-      className="group relative rounded-2xl surface-card overflow-hidden transition-colors"
+      className="group relative rounded-2xl surface-card overflow-hidden transition-colors cursor-pointer"
     >
       {/* Subtle mouse-tracked paper sheen */}
       <div
@@ -86,7 +92,6 @@ export const EntryCard: React.FC<EntryCardProps> = ({
       />
 
       <div className="relative z-10 p-5 sm:p-6">
-        {/* Top Metadata Row */}
         {/* Top Metadata Row: timestamp on left, Pin on far top right */}
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
@@ -95,7 +100,8 @@ export const EntryCard: React.FC<EntryCardProps> = ({
 
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               sound.tick(entry.is_pinned ? 420 : 620);
               onTogglePin(entry);
             }}
@@ -112,65 +118,73 @@ export const EntryCard: React.FC<EntryCardProps> = ({
         </div>
 
         {/* Core Thought */}
-        <h3 className="mt-3.5 font-serif-editorial text-[1.75rem] sm:text-[2rem] leading-[1.15] text-[var(--text-primary)]">
+        <h3 className="mt-3 font-serif-editorial text-[1.75rem] sm:text-[2rem] leading-[1.15] text-[var(--text-primary)]">
           {entry.statement}
         </h3>
 
-        {/* Footer: Incident toggle on bottom left, Edit & Delete on bottom right (hover-reveal on desktop) */}
+        {/* Hover-expanding Footer Row (compact at rest on desktop, expands smoothly on hover or when expanded) */}
         <div
-          className={`mt-4 pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3 transition-opacity duration-200 ${
+          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
             expanded
-              ? 'opacity-100'
-              : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
+              ? 'grid-rows-[1fr] opacity-100'
+              : 'grid-rows-[1fr] opacity-100 sm:grid-rows-[0fr] sm:opacity-0 sm:group-hover:grid-rows-[1fr] sm:group-hover:opacity-100 sm:focus-within:grid-rows-[1fr] sm:focus-within:opacity-100'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => {
-              sound.flip();
-              setExpanded((v) => !v);
-            }}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[var(--accent-warm)]" />
-            <span>
-              {entry.incidents.length === 0
-                ? 'Attach an incident'
-                : entry.incidents.length === 1
-                  ? '1 incident attached'
-                  : `${entry.incidents.length} incidents attached`}
-            </span>
-            <motion.span
-              animate={{ rotate: expanded ? 180 : 0 }}
-              transition={{ duration: 0.28, ease: MAC_EASE }}
-              className="inline-flex"
-            >
-              <ChevronDown className="h-3.5 w-3.5" />
-            </motion.span>
-          </button>
+          <div className="overflow-hidden">
+            <div className="mt-4 pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3">
+              {/* Left incident indicator slot */}
+              <div className="inline-flex items-center gap-1.5 text-xs min-h-[20px]">
+                {expanded ? (
+                  hasIncidents ? (
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                      <Sparkles className="h-3.5 w-3.5 text-[var(--accent-warm)]" />
+                      <span>
+                        {entry.incidents.length === 1
+                          ? '1 incident attached'
+                          : `${entry.incidents.length} incidents attached`}
+                      </span>
+                      <ChevronDown className="h-3.5 w-3.5 rotate-180" />
+                    </span>
+                  ) : (
+                    <span className="text-[var(--text-muted)]/75">No attachment</span>
+                  )
+                ) : hasIncidents ? (
+                  <Sparkles
+                    className="h-3.5 w-3.5 text-[var(--accent-warm)]"
+                    aria-label="Has incident attached"
+                  />
+                ) : null}
+              </div>
 
-          <div className="flex items-center gap-1 -mr-1">
-            <button
-              type="button"
-              onClick={() => {
-                sound.tick(520);
-                onEdit(entry);
-              }}
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-              title="Edit"
-              aria-label="Edit"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(entry)}
-              className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
-              title="Delete"
-              aria-label="Delete"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+              {/* Right Edit & Delete buttons */}
+              <div className="flex items-center gap-1 -mr-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    sound.tick(520);
+                    onEdit(entry);
+                  }}
+                  className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                  title="Edit"
+                  aria-label="Edit"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete(entry);
+                  }}
+                  className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                  title="Delete"
+                  aria-label="Delete"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -182,15 +196,10 @@ export const EntryCard: React.FC<EntryCardProps> = ({
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               transition={MAC_DRAWER}
-              className="overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+              className="overflow-hidden cursor-default"
             >
-              <div className="mt-4 pt-4 border-t border-dashed border-[var(--border-hairline)] space-y-3">
-                {entry.incidents.length === 0 && !addingIncident && (
-                  <p className="text-xs text-[var(--text-muted)] italic">
-                    No incident attached yet. Add what happened so this never feels generic.
-                  </p>
-                )}
-
+              <div className="mt-3.5 pt-3.5 border-t border-dashed border-[var(--border-hairline)] space-y-3">
                 {entry.incidents.length > 0 && (
                   <div className="relative">
                     {entry.incidents.map((inc, idx) => {
@@ -221,7 +230,10 @@ export const EntryCard: React.FC<EntryCardProps> = ({
                             </span>
                             <button
                               type="button"
-                              onClick={() => onDeleteIncident(inc.id)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteIncident(inc.id);
+                              }}
                               className="opacity-0 group-hover/inc:opacity-100 text-[11px] text-[var(--text-muted)] hover:text-rose-600 transition-opacity cursor-pointer"
                               title="Remove incident"
                             >
@@ -247,11 +259,12 @@ export const EntryCard: React.FC<EntryCardProps> = ({
                 {!addingIncident ? (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       sound.tick(580);
                       setAddingIncident(true);
                     }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-warm)] hover:underline pt-1 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent-warm)] hover:underline pt-0.5 cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     {entry.incidents.length > 0 ? 'Add another incident' : 'Attach incident'}
