@@ -101,7 +101,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
             }}
             className={`h-7 w-7 -mr-1 rounded-lg flex items-center justify-center transition-all duration-200 cursor-pointer ${
               entry.is_pinned
-                ? 'text-[var(--accent-warm)] bg-[var(--bg-subtle)]'
+                ? 'text-[var(--text-muted)]/55 bg-transparent group-hover:text-[var(--accent-warm)] group-hover:bg-[var(--bg-subtle)] focus-visible:text-[var(--accent-warm)] focus-visible:bg-[var(--bg-subtle)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100'
             }`}
             title={entry.is_pinned ? 'Pinned on Home deck (click to unpin)' : 'Pin to Home deck'}
