@@ -74,6 +74,7 @@ export function App() {
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const pendingDeleteRef = useRef<{ entry: Entry; timer: number } | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
@@ -112,7 +113,7 @@ export function App() {
       .finally(() => setAuthChecked(true));
   }, [loadVault]);
 
-  // Global keyboard shortcut: N to open composer
+  // Global keyboard shortcuts: N for composer, / to focus search
   useEffect(() => {
     if (!user) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -125,11 +126,20 @@ export function App() {
         sound.tick(580);
         setEditingEntry(null);
         setComposerOpen(true);
+      } else if (e.key === '/') {
+        e.preventDefault();
+        sound.tick(540);
+        if (activeTab !== 'vault') {
+          setActiveTab('vault');
+          window.setTimeout(() => searchInputRef.current?.focus(), 60);
+        } else {
+          searchInputRef.current?.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [user]);
+  }, [user, activeTab]);
 
   const handleAuthenticated = async (authedUser: User, authedStats: UserStats) => {
     setUser(authedUser);
@@ -495,13 +505,20 @@ export function App() {
                   })}
                 </div>
 
-                <div className="relative sm:w-64">
+                <div className="relative sm:w-52">
                   <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
+                    ref={searchInputRef}
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search thoughts or incidents…"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setSearchQuery('');
+                        searchInputRef.current?.blur();
+                      }
+                    }}
+                    placeholder='"/" to search'
                     className="w-full rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-3.5 py-1.5 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-warm)] transition-colors"
                   />
                 </div>
