@@ -22,12 +22,12 @@ interface SlotPose {
   opacity: number;
 }
 
-// Tight cohesive unidirectional fan slots
+// Tight cohesive unidirectional fan slots (opaque front & top cards so text never bleeds through)
 const FAN_SLOTS: [SlotPose, SlotPose, SlotPose, SlotPose] = [
   { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-  { x: 14, y: 6, rotate: 2.5, scale: 0.97, opacity: 0.95 },
-  { x: 26, y: 13, rotate: 4.9, scale: 0.94, opacity: 0.82 },
-  { x: 36, y: 20, rotate: 7.0, scale: 0.91, opacity: 0.56 },
+  { x: 14, y: 6, rotate: 2.5, scale: 0.97, opacity: 1 },
+  { x: 26, y: 13, rotate: 4.9, scale: 0.94, opacity: 0.92 },
+  { x: 36, y: 20, rotate: 7.0, scale: 0.91, opacity: 0.78 },
 ];
 
 const OUT_PHASE_MS = 215;
@@ -211,7 +211,7 @@ function DeckCard<T extends DeckItem>({
           targetY = 12;
           targetRotate = -6.5;
           targetScale = 0.92;
-          targetOpacity = 0.88;
+          targetOpacity = 1;
           zIndex = 42;
         } else if (isPartner) {
           // Next card rises & steps out right to claim the front slot
@@ -229,7 +229,7 @@ function DeckCard<T extends DeckItem>({
           targetY = -8;
           targetRotate = -6.5;
           targetScale = 0.95;
-          targetOpacity = 0.9;
+          targetOpacity = 1;
           zIndex = 2;
         } else if (isPartner) {
           // Current front card dips & steps right to yield the front slot
@@ -237,7 +237,7 @@ function DeckCard<T extends DeckItem>({
           targetY = 8;
           targetRotate = 2.4;
           targetScale = 0.975;
-          targetOpacity = 0.96;
+          targetOpacity = 1;
           zIndex = 32;
         }
       }
