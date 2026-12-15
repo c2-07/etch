@@ -5,6 +5,7 @@ import {
   Layers,
   LogOut,
   Moon,
+  MoveHorizontal,
   Pin,
   Plus,
   Search,
@@ -53,6 +54,23 @@ export function App() {
     }
   });
   const [soundOn, setSoundOn] = useState<boolean>(() => sound.isEnabled());
+  const [contentWidthPct, setContentWidthPct] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('etch_content_width'));
+      if (!Number.isNaN(saved) && saved >= 50 && saved <= 100) return saved;
+    } catch {
+      // ignore
+    }
+    return 100;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('etch_content_width', String(contentWidthPct));
+    } catch {
+      // ignore
+    }
+  }, [contentWidthPct]);
 
   const [toast, setToast] = useState<ToastState | null>(null);
   const pendingDeleteRef = useRef<{ entry: Entry; timer: number } | null>(null);
@@ -306,6 +324,42 @@ export function App() {
 
           {/* Right Utility Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {/* Content Width Slider */}
+            <div
+              className="hidden sm:flex items-center gap-2 h-8 px-2.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70"
+              title="Adjust main content width (click icon to reset to 100%)"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  sound.tick(520);
+                  setContentWidthPct(100);
+                }}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer flex items-center"
+                aria-label="Reset content width"
+                title="Reset width to 100%"
+              >
+                <MoveHorizontal className="h-3.5 w-3.5" />
+              </button>
+              <input
+                type="range"
+                min={50}
+                max={100}
+                step={1}
+                value={contentWidthPct}
+                onChange={(e) => setContentWidthPct(Number(e.target.value))}
+                aria-label="Main content width"
+                className="mac-slider w-24"
+              />
+              <span className="font-mono-meta text-[10px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                {contentWidthPct}% ·{' '}
+                {activeTab === 'home'
+                  ? Math.round(576 * (contentWidthPct / 100))
+                  : Math.round(1024 * (contentWidthPct / 100))}
+                px
+              </span>
+            </div>
+
             <button
               type="button"
               onClick={() => {
@@ -345,7 +399,10 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-8 sm:pt-10 pb-28">
+      <main
+        className="flex-1 w-full mx-auto px-4 sm:px-6 pt-8 sm:pt-10 pb-28 transition-[max-width] duration-150 ease-out"
+        style={{ maxWidth: `${Math.round(1024 * (contentWidthPct / 100))}px` }}
+      >
         <AnimatePresence mode="wait">
           {activeTab === 'home' && (
             <motion.div
@@ -357,6 +414,7 @@ export function App() {
             >
               <PinnedSwipeDeck
                 entries={entries}
+                contentScale={contentWidthPct / 100}
                 onUnpin={handleTogglePin}
                 onOpenComposer={() => {
                   setEditingEntry(null);

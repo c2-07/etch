@@ -28,6 +28,7 @@ import { MAC_EASE, MAC_FLIP, MAC_SPRING_SMOOTH } from '../lib/motion';
 
 interface PinnedSwipeDeckProps {
   entries: Entry[];
+  contentScale?: number;
   onUnpin: (entry: Entry) => Promise<void>;
   onOpenComposer: () => void;
   onJumpToVault: () => void;
@@ -277,6 +278,7 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
 
 export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
   entries,
+  contentScale = 1,
   onUnpin,
   onOpenComposer,
   onJumpToVault,
@@ -284,6 +286,9 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
   const pinned = entries.filter((e) => e.is_pinned);
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
+
+  const deckMaxWidth = Math.round(576 * contentScale);
+  const deckHeight = Math.round(400 * (0.8 + 0.2 * contentScale));
 
   const safeIndex = pinned.length > 0 ? index % pinned.length : 0;
   const current = pinned[safeIndex] || null;
@@ -355,7 +360,10 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
   }
 
   return (
-    <div className="max-w-xl mx-auto">
+    <div
+      className="mx-auto w-full transition-[max-width] duration-150 ease-out"
+      style={{ maxWidth: `${deckMaxWidth}px` }}
+    >
       <div className="flex items-center justify-between mb-5 px-1">
         <div>
           <span className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--accent-warm)]">
@@ -374,7 +382,10 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
       </div>
 
       {/* Swipeable Stack Container with fixed height so exiting/entering cards overlap cleanly */}
-      <div className="relative h-[380px] sm:h-[405px] mb-7">
+      <div
+        className="relative mb-7 transition-[height] duration-150 ease-out"
+        style={{ height: `${deckHeight}px` }}
+      >
         {pinned.length > 2 && (
           <div className="pointer-events-none absolute inset-x-7 top-5 -bottom-4 rounded-3xl surface-card opacity-35 scale-[0.92]" />
         )}
