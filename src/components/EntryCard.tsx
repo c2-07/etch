@@ -36,7 +36,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
   onAddIncident,
   onDeleteIncident,
 }) => {
-  const [expanded, setExpanded] = useState(entry.is_pinned && entry.incidents.length > 0);
+  const [expanded, setExpanded] = useState(false);
   const [addingIncident, setAddingIncident] = useState(false);
   const [incStory, setIncStory] = useState('');
   const [submittingInc, setSubmittingInc] = useState(false);
