@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  animate,
   motion,
   useMotionValue,
   useTransform,
@@ -16,9 +17,7 @@ import {
 import type { Entry } from '../types';
 import { formatIncidentTimestamp } from '../lib/constants';
 import { sound } from '../lib/sound';
-import { MAC_EASE, MAC_FLIP, MAC_SPRING_CONTROL, MAC_SPRING_SMOOTH } from '../lib/motion';
-
-export type FanVariant = 'peel' | 'glide' | 'arc' | 'slide';
+import { MAC_EASE, MAC_FLIP } from '../lib/motion';
 
 interface SlotPose {
   x: number;
@@ -28,148 +27,35 @@ interface SlotPose {
   opacity: number;
 }
 
-interface FanConfig {
-  id: FanVariant;
-  label: string;
-  description: string;
-  /** Cohesive unidirectional fan slots so cards step smoothly forward without zig-zagging */
-  slots: [SlotPose, SlotPose, SlotPose, SlotPose];
-  /** Outgoing flight pose when front card leaves to back */
-  outPose: (dir: 1 | -1) => {
-    x: number;
-    y: number;
-    rotate: number;
-    scale: number;
-    opacity: number;
-  };
-  /** Incoming pull pose when rear card comes forward */
-  pullPose: (dir: 1 | -1) => {
-    x: number;
-    y: number;
-    rotate: number;
-    scale: number;
-    opacity: number;
-  };
-  /** If true, card fades out on exit & teleports silently to rear slot (zero boomerang travel) */
-  fadeReinsert?: boolean;
-  phaseMs: number;
-  settleTransition:
-    | typeof MAC_SPRING_SMOOTH
-    | { duration: number; ease: typeof MAC_EASE };
-}
-
-const FAN_SLOTS_CLASSIC: [SlotPose, SlotPose, SlotPose, SlotPose] = [
+// Tight cohesive unidirectional fan slots (Slide style)
+const FAN_SLOTS: [SlotPose, SlotPose, SlotPose, SlotPose] = [
   { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-  { x: 18, y: 7, rotate: 3.4, scale: 0.965, opacity: 0.94 },
-  { x: 34, y: 15, rotate: 6.4, scale: 0.93, opacity: 0.8 },
-  { x: 48, y: 23, rotate: 9.0, scale: 0.895, opacity: 0.55 },
+  { x: 14, y: 6, rotate: 2.5, scale: 0.97, opacity: 0.95 },
+  { x: 26, y: 13, rotate: 4.9, scale: 0.94, opacity: 0.82 },
+  { x: 36, y: 20, rotate: 7.0, scale: 0.91, opacity: 0.56 },
 ];
 
-const FAN_SLOTS_TIGHT: [SlotPose, SlotPose, SlotPose, SlotPose] = [
-  { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-  { x: 14, y: 6, rotate: 2.6, scale: 0.97, opacity: 0.95 },
-  { x: 26, y: 13, rotate: 5.0, scale: 0.94, opacity: 0.82 },
-  { x: 36, y: 20, rotate: 7.2, scale: 0.91, opacity: 0.58 },
-];
+const SLIDE_PHASE_MS = 230;
+const DRAG_COMMIT_PX = 64;
+const DRAG_COMMIT_VEL = 280;
+const WHEEL_COMMIT_PX = 68;
+const WHEEL_COOLDOWN_MS = 460;
 
-const FAN_VARIANTS: Record<FanVariant, FanConfig> = {
-  peel: {
-    id: 'peel',
-    label: 'Peel',
-    description: 'Airy peel-off with zero cross-screen boomerang',
-    slots: FAN_SLOTS_CLASSIC,
-    outPose: (dir) => ({
-      x: -dir * 135,
-      y: 8,
-      rotate: -dir * 6.5,
-      scale: 0.96,
-      opacity: 0,
-    }),
-    pullPose: (dir) => ({
-      x: -dir * 120,
-      y: 6,
-      rotate: -dir * 5.5,
-      scale: 0.96,
-      opacity: 0,
-    }),
-    fadeReinsert: true,
-    phaseMs: 220,
-    settleTransition: { duration: 0.36, ease: MAC_EASE },
-  },
-  glide: {
-    id: 'glide',
-    label: 'Glide',
-    description: 'Gentle side glide & soft tuck behind the fan',
-    slots: FAN_SLOTS_CLASSIC,
-    outPose: (dir) => ({
-      x: -dir * 185,
-      y: 10,
-      rotate: -dir * 7.5,
-      scale: 0.95,
-      opacity: 0.72,
-    }),
-    pullPose: (dir) => ({
-      x: dir * 165,
-      y: 8,
-      rotate: dir * 6.5,
-      scale: 0.95,
-      opacity: 0.78,
-    }),
-    phaseMs: 230,
-    settleTransition: MAC_SPRING_SMOOTH,
-  },
-  arc: {
-    id: 'arc',
-    label: 'Arc',
-    description: 'Pivoted hand-of-cards sweep around the bottom edge',
-    slots: [
-      { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
-      { x: 22, y: 9, rotate: 4.4, scale: 0.96, opacity: 0.93 },
-      { x: 42, y: 19, rotate: 8.2, scale: 0.92, opacity: 0.78 },
-      { x: 58, y: 29, rotate: 11.4, scale: 0.88, opacity: 0.5 },
-    ],
-    outPose: (dir) => ({
-      x: -dir * 215,
-      y: 34,
-      rotate: -dir * 13,
-      scale: 0.94,
-      opacity: 0.35,
-    }),
-    pullPose: (dir) => ({
-      x: dir * 190,
-      y: 28,
-      rotate: dir * 11,
-      scale: 0.94,
-      opacity: 0.5,
-    }),
-    fadeReinsert: true,
-    phaseMs: 250,
-    settleTransition: { duration: 0.4, ease: MAC_EASE },
-  },
-  slide: {
-    id: 'slide',
-    label: 'Slide',
-    description: 'Tight, crisp minimal slip for fast browsing',
-    slots: FAN_SLOTS_TIGHT,
-    outPose: (dir) => ({
-      x: -dir * 110,
-      y: 3,
-      rotate: -dir * 3.5,
-      scale: 0.975,
-      opacity: 0,
-    }),
-    pullPose: (dir) => ({
-      x: -dir * 95,
-      y: 3,
-      rotate: -dir * 3,
-      scale: 0.975,
-      opacity: 0,
-    }),
-    fadeReinsert: true,
-    phaseMs: 175,
-    settleTransition: { duration: 0.28, ease: MAC_EASE },
-  },
+const SETTLE_TRANSITION = {
+  duration: 0.38,
+  ease: MAC_EASE,
 };
+
+function triggerHapticTick(pitch = 560) {
+  sound.tick(pitch);
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(8);
+    } catch {
+      // ignore unsupported vibrate calls
+    }
+  }
+}
 
 interface PinnedSwipeDeckProps {
   entries: Entry[];
@@ -177,9 +63,6 @@ interface PinnedSwipeDeckProps {
   onOpenComposer: () => void;
   onJumpToVault: () => void;
 }
-
-const SWIPE_OFFSET_THRESHOLD = 80;
-const SWIPE_VELOCITY_THRESHOLD = 360;
 
 interface AutoFitQuoteProps {
   text: string;
@@ -219,7 +102,7 @@ const AutoFitQuote: React.FC<AutoFitQuoteProps> = ({ text }) => {
   }, [fitText]);
 
   return (
-    <div ref={containerRef} className="flex-1 min-h-0 my-4 flex items-center overflow-hidden">
+    <div ref={containerRef} className="flex-1 min-h-0 py-4 flex items-center overflow-hidden">
       <p
         ref={textRef}
         className="relative pl-[0.38em] font-serif-editorial leading-[1.15] text-[var(--text-primary)] w-full break-words"
@@ -233,48 +116,82 @@ const AutoFitQuote: React.FC<AutoFitQuoteProps> = ({ text }) => {
   );
 };
 
-interface FanCardProps {
+interface SlideFanCardProps {
   entry: Entry;
   depth: number;
   totalCount: number;
-  cfg: FanConfig;
-  flightState: { kind: 'toBack' | 'toFront'; dir: 1 | -1 } | null;
+  flightState: { kind: 'toBack' | 'toFront'; dir: 1 | -1; startX: number } | null;
   instantRear: boolean;
   canInteract: boolean;
-  onSendToBack: (dir?: 1 | -1) => void;
-  onBringFromBack: (dir?: 1 | -1) => void;
+  liveWheelX: number;
+  onSendToBack: (dir?: 1 | -1, fromX?: number) => void;
+  onBringFromBack: (dir?: 1 | -1, fromX?: number) => void;
   onSelectBehind: () => void;
   onUnpin: (entry: Entry) => Promise<void>;
 }
 
-const FanCard: React.FC<FanCardProps> = ({
+const SlideFanCard: React.FC<SlideFanCardProps> = ({
   entry,
   depth,
   totalCount,
-  cfg,
   flightState,
   instantRear,
   canInteract,
+  liveWheelX,
   onSendToBack,
   onBringFromBack,
   onSelectBehind,
   onUnpin,
 }) => {
   const [flipped, setFlipped] = useState(false);
-  const draggedRef = useRef(false);
+  const [pinHover, setPinHover] = useState(false);
 
   const isFront = depth === 0;
+  const hasIncidents = entry.incidents.length > 0;
+
+  const draggedRef = useRef(false);
+  const crossedThresholdRef = useRef(false);
+
+  // Motion values for silky 1:1 mouse/trackpad horizontal slide on the front card
+  const dragX = useMotionValue(0);
+  const dragRotate = useTransform(dragX, [-200, 0, 200], [-5.5, 0, 5.5]);
+  const dragOpacity = useTransform(dragX, [-180, -70, 0, 70, 180], [0.25, 0.94, 1, 0.94, 0.25]);
 
   useEffect(() => {
-    if (!isFront && flipped) setFlipped(false);
-  }, [isFront, flipped]);
+    if (!isFront) {
+      if (flipped) setFlipped(false);
+      dragX.set(0);
+    }
+  }, [isFront, flipped, dragX]);
 
-  const dragX = useMotionValue(0);
-  const dragRotate = useTransform(dragX, [-240, 0, 240], [-8, 0, 8]);
+  // Reflect live MacBook trackpad horizontal two-finger scroll directly onto front card
+  useEffect(() => {
+    if (!isFront || flightState || flipped) return;
+    if (liveWheelX !== 0) {
+      dragX.set(liveWheelX);
+    } else if (!draggedRef.current && Math.abs(dragX.get()) > 0.5) {
+      animate(dragX, 0, { duration: 0.32, ease: MAC_EASE });
+    }
+  }, [isFront, flightState, flipped, liveWheelX, dragX]);
 
-  const slotIdx = Math.min(depth, 3);
-  const slot = cfg.slots[slotIdx];
+  // Smoothly finish slide-out from current dragX when flight begins
+  useEffect(() => {
+    if (!flightState) {
+      if (isFront) {
+        dragX.set(0);
+      }
+      return;
+    }
+    if (flightState.kind === 'toBack') {
+      const targetOutX =
+        flightState.startX !== 0
+          ? flightState.startX - flightState.dir * 95
+          : -flightState.dir * 125;
+      animate(dragX, targetOutX, { duration: SLIDE_PHASE_MS / 1000, ease: MAC_EASE });
+    }
+  }, [flightState, isFront, dragX]);
 
+  const slot = FAN_SLOTS[Math.min(depth, 3)];
   let targetX = slot.x;
   let targetY = slot.y;
   let targetRotate = slot.rotate;
@@ -284,53 +201,72 @@ const FanCard: React.FC<FanCardProps> = ({
 
   if (flightState) {
     if (flightState.kind === 'toBack') {
-      const out = cfg.outPose(flightState.dir);
-      targetX = out.x;
-      targetY = out.y;
-      targetRotate = out.rotate;
-      targetScale = out.scale;
-      targetOpacity = out.opacity;
+      targetX =
+        flightState.startX !== 0
+          ? flightState.startX - flightState.dir * 95
+          : -flightState.dir * 125;
+      targetY = 4;
+      targetRotate = -flightState.dir * 4;
+      targetScale = 0.975;
+      targetOpacity = 0;
       zIndex = 40;
     } else {
-      const pull = cfg.pullPose(flightState.dir);
-      targetX = pull.x;
-      targetY = pull.y;
-      targetRotate = pull.rotate;
-      targetScale = pull.scale;
-      targetOpacity = pull.opacity;
+      targetX = -flightState.dir * 95;
+      targetY = 3;
+      targetRotate = -flightState.dir * 3;
+      targetScale = 0.975;
+      targetOpacity = 0;
       zIndex = 38;
     }
   }
 
   const handleDragStart = () => {
     draggedRef.current = true;
+    crossedThresholdRef.current = false;
+  };
+
+  const handleDrag = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    const over = Math.abs(info.offset.x) >= DRAG_COMMIT_PX;
+    if (over && !crossedThresholdRef.current) {
+      crossedThresholdRef.current = true;
+      triggerHapticTick(620);
+    } else if (!over && crossedThresholdRef.current) {
+      crossedThresholdRef.current = false;
+      triggerHapticTick(440);
+    }
   };
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    const currentX = dragX.get();
     window.setTimeout(() => {
       draggedRef.current = false;
-    }, 60);
+      crossedThresholdRef.current = false;
+    }, 65);
 
-    if (!canInteract || totalCount <= 1) return;
+    if (!canInteract || totalCount <= 1) {
+      animate(dragX, 0, { duration: 0.32, ease: MAC_EASE });
+      return;
+    }
 
-    if (
-      info.offset.x < -SWIPE_OFFSET_THRESHOLD ||
-      info.velocity.x < -SWIPE_VELOCITY_THRESHOLD
-    ) {
-      onSendToBack(1);
-    } else if (
-      info.offset.x > SWIPE_OFFSET_THRESHOLD ||
-      info.velocity.x > SWIPE_VELOCITY_THRESHOLD
-    ) {
-      onBringFromBack(1);
+    if (info.offset.x < -DRAG_COMMIT_PX || info.velocity.x < -DRAG_COMMIT_VEL) {
+      onSendToBack(1, currentX);
+    } else if (info.offset.x > DRAG_COMMIT_PX || info.velocity.x > DRAG_COMMIT_VEL) {
+      onBringFromBack(1, currentX);
+    } else {
+      animate(dragX, 0, { duration: 0.34, ease: MAC_EASE });
     }
   };
 
   const handleCardClick = () => {
-    if (draggedRef.current || flipped || totalCount <= 1) return;
+    if (draggedRef.current) return;
     if (isFront) {
-      onSendToBack(1);
-    } else {
+      if (hasIncidents) {
+        sound.flip();
+        setFlipped((f) => !f);
+      } else if (totalCount > 1) {
+        onSendToBack(1, 0);
+      }
+    } else if (totalCount > 1) {
       onSelectBehind();
     }
   };
@@ -338,11 +274,11 @@ const FanCard: React.FC<FanCardProps> = ({
   return (
     <motion.div
       animate={{
-        x: targetX,
+        x: isFront && !flightState ? undefined : targetX,
         y: targetY,
-        rotate: targetRotate,
+        rotate: isFront && !flightState ? undefined : targetRotate,
         scale: targetScale,
-        opacity: targetOpacity,
+        opacity: isFront && !flightState ? undefined : targetOpacity,
       }}
       transition={
         instantRear
@@ -351,31 +287,35 @@ const FanCard: React.FC<FanCardProps> = ({
               y: { duration: 0 },
               rotate: { duration: 0 },
               scale: { duration: 0 },
-              opacity: { duration: 0.28, ease: MAC_EASE },
+              opacity: { duration: 0.3, ease: MAC_EASE },
             }
           : flightState
-            ? { duration: cfg.phaseMs / 1000, ease: MAC_EASE }
-            : cfg.settleTransition
+            ? { duration: SLIDE_PHASE_MS / 1000, ease: MAC_EASE }
+            : SETTLE_TRANSITION
       }
       style={{
         zIndex,
         transformOrigin: '45% 88%',
-        ...(isFront && !flightState ? { x: dragX, rotate: dragRotate } : {}),
+        ...(isFront && !flightState
+          ? { x: dragX, rotate: dragRotate, opacity: dragOpacity }
+          : {}),
       }}
       drag={isFront && canInteract && totalCount > 1 && !flipped && !flightState ? 'x' : false}
-      dragConstraints={{ left: 0, right: 0 }}
-      dragElastic={0.82}
-      dragTransition={{ bounceStiffness: 260, bounceDamping: 32 }}
+      dragElastic={0.45}
+      dragMomentum={false}
       onDragStart={handleDragStart}
+      onDrag={handleDrag}
       onDragEnd={handleDragEnd}
       onClick={handleCardClick}
       whileDrag={{ cursor: 'grabbing' }}
       className={`perspective-1200 absolute inset-0 ${
-        totalCount > 1 && !flipped
+        !flipped
           ? isFront
-            ? 'cursor-pointer active:cursor-grabbing'
+            ? hasIncidents || totalCount > 1
+              ? 'cursor-pointer active:cursor-grabbing'
+              : ''
             : 'cursor-pointer'
-          : ''
+          : 'cursor-pointer'
       }`}
     >
       <motion.div
@@ -385,68 +325,69 @@ const FanCard: React.FC<FanCardProps> = ({
       >
         {/* FRONT FACE */}
         <div
-          className={`backface-hidden absolute inset-0 rounded-3xl p-7 sm:p-9 flex flex-col justify-between select-none transition-shadow duration-300 ${
+          className={`group/card backface-hidden absolute inset-0 rounded-3xl p-7 sm:p-9 flex flex-col justify-between select-none transition-shadow duration-300 ${
             isFront ? 'surface-float' : 'surface-card'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 shrink-0">
-            <span className="inline-flex items-center gap-1.5 font-mono-meta text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-              <Pin className="h-3 w-3 text-[var(--accent-warm)]" /> Pinned
-            </span>
-
-            {isFront && (
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  sound.tick(360);
-                  onUnpin(entry);
-                }}
-                className="inline-flex items-center gap-1 rounded-full border border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                title="Unpin from Home (keeps it in your Vault)"
-              >
-                <PinOff className="h-3.5 w-3.5" />
-                <span>Unpin</span>
-              </button>
-            )}
-          </div>
-
+          {/* Editorial Quote — clean full focus */}
           <AutoFitQuote text={entry.statement} />
 
-          <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3 shrink-0">
-            {entry.incidents.length > 0 ? (
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (!isFront) return;
-                  sound.flip();
-                  setFlipped(true);
-                }}
-                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/80 px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-warm)] transition-colors cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--accent-warm)]" />
-                Read incident
-                {entry.incidents.length > 1 ? `s (${entry.incidents.length})` : ''}
-                <RotateCw className="h-3 w-3 opacity-60" />
-              </button>
-            ) : (
-              <span className="text-xs text-[var(--text-muted)] italic">
-                No incident attached
-              </span>
-            )}
+          {/* Bottom Bar: subtle incident star on left, Date + merged Pin/Unpin on far right */}
+          <div className="pt-4 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center min-h-[24px]">
+              {hasIncidents && (
+                <Sparkles
+                  className="h-3.5 w-3.5 text-[var(--text-muted)]/60 group-hover/card:text-[var(--accent-warm)] transition-colors duration-200"
+                  aria-label="Click card to read attached incident"
+                />
+              )}
+            </div>
 
-            <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
-              {formatIncidentTimestamp(entry.created_at)}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
+                {formatIncidentTimestamp(entry.created_at)}
+              </span>
+
+              {isFront && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseEnter={() => setPinHover(true)}
+                  onMouseLeave={() => setPinHover(false)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    sound.tick(360);
+                    onUnpin(entry);
+                  }}
+                  className={`h-7 px-2 -mr-1.5 rounded-full inline-flex items-center gap-1 text-[11px] font-medium transition-all duration-200 cursor-pointer ${
+                    pinHover
+                      ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                      : 'text-[var(--text-muted)]/60 group-hover/card:text-[var(--accent-warm)]'
+                  }`}
+                  title="Unpin from deck (keeps it in your Vault)"
+                  aria-label="Unpin from deck"
+                >
+                  {pinHover ? (
+                    <>
+                      <PinOff className="h-3.5 w-3.5" />
+                      <span>Unpin</span>
+                    </>
+                  ) : (
+                    <Pin className="h-3.5 w-3.5 fill-current" />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* BACK FACE: Attached Incidents */}
+        {/* BACK FACE: Attached Incidents (click back or button to flip back) */}
         <div
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            sound.flip();
+            setFlipped(false);
+          }}
           className="backface-hidden rotate-y-180 absolute inset-0 surface-float rounded-3xl p-7 sm:p-8 flex flex-col justify-between overflow-hidden"
         >
           <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[var(--border-hairline)] shrink-0">
@@ -455,7 +396,8 @@ const FanCard: React.FC<FanCardProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 sound.flip();
                 setFlipped(false);
               }}
@@ -465,7 +407,10 @@ const FanCard: React.FC<FanCardProps> = ({
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-1">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex-1 min-h-0 overflow-y-auto py-4 pr-1 cursor-default"
+          >
             {entry.incidents.map((inc, idx) => {
               const isLast = idx === entry.incidents.length - 1;
               return (
@@ -506,7 +451,8 @@ const FanCard: React.FC<FanCardProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 sound.flip();
                 setFlipped(false);
               }}
@@ -529,77 +475,121 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
 }) => {
   const pinned = entries.filter((e) => e.is_pinned);
   const [index, setIndex] = useState(0);
-  const [fanVariant, setFanVariant] = useState<FanVariant>(() => {
-    try {
-      const saved = localStorage.getItem('etch_fan_variant') as FanVariant | null;
-      if (saved && saved in FAN_VARIANTS) return saved;
-    } catch {
-      // ignore
-    }
-    return 'peel';
-  });
 
   const [flight, setFlight] = useState<{
     id: string;
     kind: 'toBack' | 'toFront';
     dir: 1 | -1;
+    startX: number;
   } | null>(null);
   const [reinsertedId, setReinsertedId] = useState<string | null>(null);
+  const [liveWheelX, setLiveWheelX] = useState(0);
+
+  const deckRef = useRef<HTMLDivElement | null>(null);
   const flightTimerRef = useRef<number | null>(null);
   const clearReinsertRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('etch_fan_variant', fanVariant);
-    } catch {
-      // ignore
-    }
-  }, [fanVariant]);
+  const wheelAccumRef = useRef(0);
+  const wheelResetTimerRef = useRef<number | null>(null);
+  const wheelCooldownUntilRef = useRef(0);
+  const wheelDetentFiredRef = useRef(false);
 
   useEffect(() => {
     return () => {
       if (flightTimerRef.current) window.clearTimeout(flightTimerRef.current);
       if (clearReinsertRef.current) window.clearTimeout(clearReinsertRef.current);
+      if (wheelResetTimerRef.current) window.clearTimeout(wheelResetTimerRef.current);
     };
   }, []);
 
-  const cfg = FAN_VARIANTS[fanVariant];
   const safeIndex = pinned.length > 0 ? ((index % pinned.length) + pinned.length) % pinned.length : 0;
 
   const sendTopToBack = useCallback(
-    (dir: 1 | -1 = 1) => {
+    (dir: 1 | -1 = 1, fromX = 0) => {
       if (pinned.length <= 1 || flight) return;
       const topEntry = pinned[safeIndex];
       if (!topEntry) return;
-      sound.tick(540);
-      setFlight({ id: topEntry.id, kind: 'toBack', dir });
+      triggerHapticTick(540);
+      setLiveWheelX(0);
+      setFlight({ id: topEntry.id, kind: 'toBack', dir, startX: fromX });
       flightTimerRef.current = window.setTimeout(() => {
-        if (cfg.fadeReinsert) {
-          setReinsertedId(topEntry.id);
-          clearReinsertRef.current = window.setTimeout(() => setReinsertedId(null), 60);
-        }
+        setReinsertedId(topEntry.id);
+        clearReinsertRef.current = window.setTimeout(() => setReinsertedId(null), 60);
         setIndex((i) => (i + 1) % pinned.length);
         setFlight(null);
-      }, cfg.phaseMs);
+      }, SLIDE_PHASE_MS);
     },
-    [pinned, safeIndex, flight, cfg.phaseMs, cfg.fadeReinsert]
+    [pinned, safeIndex, flight]
   );
 
   const bringBackToFront = useCallback(
-    (dir: 1 | -1 = 1) => {
+    (dir: 1 | -1 = 1, fromX = 0) => {
       if (pinned.length <= 1 || flight) return;
       const prevIdx = (safeIndex - 1 + pinned.length) % pinned.length;
       const rearEntry = pinned[prevIdx];
       if (!rearEntry) return;
-      sound.tick(460);
-      setFlight({ id: rearEntry.id, kind: 'toFront', dir });
+      triggerHapticTick(460);
+      setLiveWheelX(0);
+      setFlight({ id: rearEntry.id, kind: 'toFront', dir, startX: fromX });
       flightTimerRef.current = window.setTimeout(() => {
         setIndex(prevIdx);
         setFlight(null);
-      }, cfg.phaseMs);
+      }, SLIDE_PHASE_MS);
     },
-    [pinned, safeIndex, flight, cfg.phaseMs]
+    [pinned, safeIndex, flight]
   );
+
+  // Native smooth MacBook trackpad two-finger horizontal swipe with haptic detent & momentum guard
+  useEffect(() => {
+    const el = deckRef.current;
+    if (!el || pinned.length <= 1) return;
+
+    const onWheel = (e: WheelEvent) => {
+      // Only intercept predominantly horizontal trackpad swipes
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.15 || Math.abs(e.deltaX) < 2) {
+        return;
+      }
+
+      e.preventDefault();
+
+      const now = performance.now();
+      if (now < wheelCooldownUntilRef.current || flight) {
+        return;
+      }
+
+      // Accumulate natural macOS trackpad delta (swiping left yields positive deltaX -> card moves left)
+      wheelAccumRef.current += -e.deltaX * 0.72;
+      const clamped = Math.max(-130, Math.min(130, wheelAccumRef.current));
+      setLiveWheelX(clamped);
+
+      if (Math.abs(clamped) >= WHEEL_COMMIT_PX) {
+        if (!wheelDetentFiredRef.current) {
+          wheelDetentFiredRef.current = true;
+        }
+        wheelCooldownUntilRef.current = now + WHEEL_COOLDOWN_MS;
+        const committedX = clamped;
+        wheelAccumRef.current = 0;
+        wheelDetentFiredRef.current = false;
+        if (wheelResetTimerRef.current) window.clearTimeout(wheelResetTimerRef.current);
+
+        if (committedX < 0) {
+          sendTopToBack(1, committedX);
+        } else {
+          bringBackToFront(1, committedX);
+        }
+        return;
+      }
+
+      if (wheelResetTimerRef.current) window.clearTimeout(wheelResetTimerRef.current);
+      wheelResetTimerRef.current = window.setTimeout(() => {
+        wheelAccumRef.current = 0;
+        wheelDetentFiredRef.current = false;
+        setLiveWheelX(0);
+      }, 150);
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [pinned.length, flight, sendTopToBack, bringBackToFront]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -609,10 +599,10 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
       }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        sendTopToBack(1);
+        sendTopToBack(1, 0);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        bringBackToFront(1);
+        bringBackToFront(1, 0);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -663,80 +653,46 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
 
   return (
     <div className="mx-auto w-full">
-      {/* Header: Title + Fan Variation Chooser + Counter */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6 px-1">
+      {/* Header: Clean Title + Counter */}
+      <div className="flex items-center justify-between gap-3 mb-6 px-1">
         <div>
           <span className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--accent-warm)]">
             Pinned Deck
           </span>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
             {pinned.length > 1
-              ? 'Click or swipe card to shuffle · Swipe right to bring back'
-              : 'Stays pinned here until you unpin it'}
+              ? 'Swipe to browse · Click card to read incident'
+              : 'Click card to read incident'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Fan Variation Chooser */}
-          {pinned.length > 1 && (
-            <div
-              role="group"
-              aria-label="Fan animation variation"
-              className="inline-flex items-center p-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)]"
-            >
-              {(Object.keys(FAN_VARIANTS) as FanVariant[]).map((key) => {
-                const active = fanVariant === key;
-                const v = FAN_VARIANTS[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    title={v.description}
-                    onClick={() => {
-                      sound.tick(540);
-                      setFanVariant(key);
-                    }}
-                    className={`relative z-10 isolate px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
-                      active
-                        ? 'text-[var(--text-primary)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="fan-variant-pill"
-                        transition={MAC_SPRING_CONTROL}
-                        className="absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-2xs -z-10"
-                      />
-                    )}
-                    {v.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          <span className="font-mono-meta text-xs text-[var(--text-secondary)] rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 tabular-nums">
-            {safeIndex + 1} / {pinned.length}
-          </span>
-        </div>
+        <span className="font-mono-meta text-xs text-[var(--text-secondary)] rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 tabular-nums">
+          {safeIndex + 1} / {pinned.length}
+        </span>
       </div>
 
-      {/* Unidirectional Fanned Card Stack */}
-      <div className="relative h-[380px] sm:h-[400px] mb-10 mr-8 sm:mr-12 ml-1">
+      {/* Smooth Slide Fanned Card Stack (supports mouse drag, trackpad two-finger swipe, peeking card click & arrow keys) */}
+      <div
+        ref={deckRef}
+        className="relative h-[380px] sm:h-[400px] mb-10 mr-7 sm:mr-10 ml-1 touch-pan-y"
+      >
         {ordered.map(({ entry, depth }) => (
-          <FanCard
+          <SlideFanCard
             key={entry.id}
             entry={entry}
             depth={depth}
             totalCount={pinned.length}
-            cfg={cfg}
-            flightState={flight?.id === entry.id ? { kind: flight.kind, dir: flight.dir } : null}
+            flightState={
+              flight?.id === entry.id
+                ? { kind: flight.kind, dir: flight.dir, startX: flight.startX }
+                : null
+            }
             instantRear={reinsertedId === entry.id}
             canInteract={!flight}
+            liveWheelX={depth === 0 ? liveWheelX : 0}
             onSendToBack={sendTopToBack}
             onBringFromBack={bringBackToFront}
-            onSelectBehind={() => sendTopToBack(1)}
+            onSelectBehind={() => sendTopToBack(1, 0)}
             onUnpin={onUnpin}
           />
         ))}
