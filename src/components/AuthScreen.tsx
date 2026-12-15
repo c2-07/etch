@@ -21,11 +21,11 @@ interface AuthScreenProps {
 }
 
 const HERO_WORDS = [
-  'the moment',
-  'the lesson',
-  'the habit',
-  'the boundary',
-  'the promise',
+  'moment',
+  'lesson',
+  'habit',
+  'boundary',
+  'promise',
 ];
 
 interface DemoCard {
@@ -370,19 +370,22 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <div className="mb-7 text-left">
               <h1 className="font-serif-editorial text-[2.65rem] sm:text-[3.35rem] leading-[1.08] text-[var(--text-primary)] tracking-tight">
                 <span className="block">Remember</span>
-                <span className="relative inline-flex items-baseline overflow-hidden h-[1.22em] align-bottom min-w-[230px]">
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={currentWord}
-                      initial={{ y: '68%', opacity: 0, filter: 'blur(5px)' }}
-                      animate={{ y: '0%', opacity: 1, filter: 'blur(0px)' }}
-                      exit={{ y: '-68%', opacity: 0, filter: 'blur(5px)' }}
-                      transition={{ duration: 0.52, ease: MAC_EASE }}
-                      className="italic text-[var(--accent-warm)] whitespace-nowrap"
-                    >
-                      {currentWord}
-                    </motion.span>
-                  </AnimatePresence>
+                <span className="flex items-baseline gap-[0.22em]">
+                  <span className="italic text-[var(--accent-warm)]">the</span>
+                  <span className="relative inline-flex items-baseline overflow-hidden h-[1.22em] align-bottom min-w-[185px]">
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.span
+                        key={currentWord}
+                        initial={{ y: '68%', opacity: 0, filter: 'blur(5px)' }}
+                        animate={{ y: '0%', opacity: 1, filter: 'blur(0px)' }}
+                        exit={{ y: '-68%', opacity: 0, filter: 'blur(5px)' }}
+                        transition={{ duration: 0.52, ease: MAC_EASE }}
+                        className="italic text-[var(--accent-warm)] whitespace-nowrap"
+                      >
+                        {currentWord}
+                      </motion.span>
+                    </AnimatePresence>
+                  </span>
                 </span>
                 <span className="block">before it fades.</span>
               </h1>
