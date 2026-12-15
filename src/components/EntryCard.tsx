@@ -92,19 +92,11 @@ export const EntryCard: React.FC<EntryCardProps> = ({
       />
 
       <div className="relative z-10 p-5 sm:p-6">
-        {/* Top Metadata Row: timestamp (+ quiet star when collapsed & has incidents) on left, Pin on far top right */}
+        {/* Top Metadata Row: timestamp on left, Pin on far top right */}
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
-              {formatIncidentTimestamp(entry.created_at)}
-            </span>
-            {!expanded && hasIncidents && (
-              <Sparkles
-                className="h-3 w-3 text-[var(--text-muted)]/60 group-hover:text-[var(--accent-warm)] transition-colors duration-200"
-                aria-label="Has incident attached"
-              />
-            )}
-          </div>
+          <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
+            {formatIncidentTimestamp(entry.created_at)}
+          </span>
 
           <button
             type="button"
