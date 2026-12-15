@@ -92,11 +92,19 @@ export const EntryCard: React.FC<EntryCardProps> = ({
       />
 
       <div className="relative z-10 p-5 sm:p-6">
-        {/* Top Metadata Row: timestamp on left, Pin on far top right */}
+        {/* Top Metadata Row: timestamp (+ quiet star when collapsed & has incidents) on left, Pin on far top right */}
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
-            {formatIncidentTimestamp(entry.created_at)}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
+              {formatIncidentTimestamp(entry.created_at)}
+            </span>
+            {!expanded && hasIncidents && (
+              <Sparkles
+                className="h-3 w-3 text-[var(--text-muted)]/60 group-hover:text-[var(--accent-warm)] transition-colors duration-200"
+                aria-label="Has incident attached"
+              />
+            )}
+          </div>
 
           <button
             type="button"
@@ -122,20 +130,20 @@ export const EntryCard: React.FC<EntryCardProps> = ({
           {entry.statement}
         </h3>
 
-        {/* Hover-expanding Footer Row (compact at rest on desktop, expands smoothly on hover or when expanded) */}
-        <div
-          className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-            expanded
-              ? 'grid-rows-[1fr] opacity-100'
-              : 'grid-rows-[1fr] opacity-100 sm:grid-rows-[0fr] sm:opacity-0 sm:group-hover:grid-rows-[1fr] sm:group-hover:opacity-100 sm:focus-within:grid-rows-[1fr] sm:focus-within:opacity-100'
-          }`}
-        >
-          <div className="overflow-hidden">
-            <div className="mt-4 pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3">
-              {/* Left incident indicator slot */}
-              <div className="inline-flex items-center gap-1.5 text-xs min-h-[20px]">
-                {expanded ? (
-                  hasIncidents ? (
+        {/* Click-Expanded Action Bar & Incident Timeline */}
+        <AnimatePresence initial={false}>
+          {expanded && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={MAC_DRAWER}
+              className="overflow-hidden"
+            >
+              {/* Action bar: incident count or "No attachment" on left, Edit & Delete on right */}
+              <div className="mt-4 pt-3 border-t border-[var(--border-hairline)] flex items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-1.5 text-xs min-h-[20px]">
+                  {hasIncidents ? (
                     <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
                       <Sparkles className="h-3.5 w-3.5 text-[var(--accent-warm)]" />
                       <span>
@@ -147,59 +155,42 @@ export const EntryCard: React.FC<EntryCardProps> = ({
                     </span>
                   ) : (
                     <span className="text-[var(--text-muted)]/75">No attachment</span>
-                  )
-                ) : hasIncidents ? (
-                  <Sparkles
-                    className="h-3.5 w-3.5 text-[var(--accent-warm)]"
-                    aria-label="Has incident attached"
-                  />
-                ) : null}
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 -mr-1">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sound.tick(520);
+                      onEdit(entry);
+                    }}
+                    className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                    title="Edit"
+                    aria-label="Edit"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete(entry);
+                    }}
+                    className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    title="Delete"
+                    aria-label="Delete"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
-              {/* Right Edit & Delete buttons */}
-              <div className="flex items-center gap-1 -mr-1">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    sound.tick(520);
-                    onEdit(entry);
-                  }}
-                  className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-                  title="Edit"
-                  aria-label="Edit"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(entry);
-                  }}
-                  className="h-7 w-7 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                  title="Delete"
-                  aria-label="Delete"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Expandable Incident Timeline */}
-        <AnimatePresence initial={false}>
-          {expanded && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={MAC_DRAWER}
-              onClick={(e) => e.stopPropagation()}
-              className="overflow-hidden cursor-default"
-            >
-              <div className="mt-3.5 pt-3.5 border-t border-dashed border-[var(--border-hairline)] space-y-3">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="mt-3.5 pt-3.5 border-t border-dashed border-[var(--border-hairline)] space-y-3 cursor-default"
+              >
                 {entry.incidents.length > 0 && (
                   <div className="relative">
                     {entry.incidents.map((inc, idx) => {
