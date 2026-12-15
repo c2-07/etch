@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildCursiveSignature } from '../lib/cursiveStrokes';
-import { sound } from '../lib/sound';
 
 interface SignatureFooterProps {
   userName: string;
 }
 
+const SIGN_SPEED = 0.5;
 const QUILL_SIZE = 104;
 // Exact nib tip inside the 120x120 quill SVG is at (11, 110)
 const NIB_OFFSET_X = (11 / 120) * QUILL_SIZE;
@@ -21,25 +21,6 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
 
   const [isWriting, setIsWriting] = useState(false);
   const [hasSigned, setHasSigned] = useState(false);
-  const [speed, setSpeed] = useState<number>(() => {
-    try {
-      const saved = Number(localStorage.getItem('etch_sign_speed'));
-      if (!Number.isNaN(saved) && saved >= 0.5 && saved <= 2.5) {
-        return Math.round(saved * 4) / 4;
-      }
-    } catch {
-      // ignore
-    }
-    return 1.0;
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('etch_sign_speed', String(speed));
-    } catch {
-      // ignore
-    }
-  }, [speed]);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const strokeRefs = useRef<(SVGPathElement | null)[]>([]);
@@ -116,8 +97,8 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, resetInk, placeQuillAt, restPos]);
 
-  const startWriting = useCallback((speedOverride?: number) => {
-    const activeSpeed = speedOverride ?? speed;
+  const startWriting = useCallback(() => {
+    const activeSpeed = SIGN_SPEED;
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -305,7 +286,7 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [signature, resetInk, placeQuillAt, restPos, speed]);
+  }, [signature, resetInk, placeQuillAt, restPos]);
 
   const handleClick = () => {
     startWriting();
@@ -481,59 +462,6 @@ export const SignatureFooter: React.FC<SignatureFooterProps> = ({ userName }) =>
           </>
         )}
       </p>
-
-      {/* Stepped Writing Speed Slider with discrete detents */}
-      <div className="mt-3 flex items-center gap-2.5 px-3 py-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70">
-        <span className="font-mono-meta text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-          Speed
-        </span>
-        <div className="relative flex items-center w-28">
-          {/* Subtle discrete detent tick marks */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-[5px] flex items-center justify-between"
-          >
-            {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5].map((tick) => (
-              <span
-                key={tick}
-                className={`w-px rounded-full ${
-                  tick === 1 ? 'h-2.5 bg-[var(--text-muted)]/70' : 'h-1.5 bg-[var(--border-strong)]'
-                }`}
-              />
-            ))}
-          </div>
-          <input
-            type="range"
-            min={0.5}
-            max={2.5}
-            step={0.25}
-            value={speed}
-            onChange={(e) => {
-              const next = Number(e.target.value);
-              if (next !== speed) {
-                sound.tick(440 + next * 90);
-                setSpeed(next);
-              }
-            }}
-            onPointerUp={(e) => startWriting(Number((e.target as HTMLInputElement).value))}
-            onKeyUp={(e) => startWriting(Number((e.target as HTMLInputElement).value))}
-            aria-label="Signature animation speed"
-            className="mac-slider relative z-10 w-full"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            sound.tick(530);
-            setSpeed(1.0);
-            startWriting(1.0);
-          }}
-          title="Click to reset to 1x"
-          className="font-mono-meta text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] tabular-nums w-9 text-right cursor-pointer"
-        >
-          {Number(speed.toFixed(2))}×
-        </button>
-      </div>
     </footer>
   );
 };
