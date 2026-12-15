@@ -126,15 +126,15 @@ export const EntryCard: React.FC<EntryCardProps> = ({
                 sound.tick(entry.is_pinned ? 420 : 620);
                 onTogglePin(entry);
               }}
-              className={`h-7 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`h-7 w-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
                 entry.is_pinned
-                  ? 'text-[var(--accent-warm)] bg-amber-500/12'
+                  ? 'text-[var(--accent-warm)] bg-[var(--bg-subtle)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
               }`}
               title={entry.is_pinned ? 'Pinned on Home deck (click to unpin)' : 'Pin to Home deck'}
+              aria-label={entry.is_pinned ? 'Unpin' : 'Pin'}
             >
-              <Pin className={`h-3 w-3 ${entry.is_pinned ? 'fill-current' : ''}`} />
-              <span className="hidden sm:inline">{entry.is_pinned ? 'Pinned' : 'Pin'}</span>
+              <Pin className={`h-3.5 w-3.5 ${entry.is_pinned ? 'fill-current' : ''}`} />
             </button>
             <button
               type="button"
