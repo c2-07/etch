@@ -32,13 +32,13 @@ interface PinnedSwipeDeckProps {
   onJumpToVault: () => void;
 }
 
-const SWIPE_OFFSET_THRESHOLD = 95;
-const SWIPE_VELOCITY_THRESHOLD = 420;
+const SWIPE_OFFSET_THRESHOLD = 90;
+const SWIPE_VELOCITY_THRESHOLD = 400;
 
 const cardVariants = {
   enter: (dir: number) => ({
     opacity: 0,
-    x: dir * 90,
+    x: dir * 110,
     scale: 0.96,
     rotate: dir * 3,
   }),
@@ -47,14 +47,224 @@ const cardVariants = {
     x: 0,
     scale: 1,
     rotate: 0,
+    transition: { type: 'spring' as const, stiffness: 320, damping: 28 },
   },
   exit: (dir: number) => ({
     opacity: 0,
     x: -dir * 260,
     rotate: -dir * 10,
-    scale: 0.95,
-    transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
+    scale: 0.94,
+    transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const },
   }),
+};
+
+interface SwipeCardProps {
+  entry: Entry;
+  canSwipe: boolean;
+  direction: 1 | -1;
+  onSwipe: (dir: 1 | -1) => void;
+  onUnpin: (entry: Entry) => Promise<void>;
+}
+
+const SwipeCard: React.FC<SwipeCardProps> = ({
+  entry,
+  canSwipe,
+  direction,
+  onSwipe,
+  onUnpin,
+}) => {
+  const [flipped, setFlipped] = useState(false);
+
+  // Isolated motion values per card instance so exiting cards never mutate entering cards
+  const x = useMotionValue(0);
+  const rotate = useTransform(x, [-260, 0, 260], [-9, 0, 9]);
+
+  const cat = entry.category ? CATEGORY_META[entry.category] : null;
+  const topBorderClass = cat ? cat.topBorder : NEUTRAL_ACCENT.topBorder;
+
+  const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
+    if (!canSwipe) return;
+    if (
+      info.offset.x < -SWIPE_OFFSET_THRESHOLD ||
+      info.velocity.x < -SWIPE_VELOCITY_THRESHOLD
+    ) {
+      onSwipe(1);
+    } else if (
+      info.offset.x > SWIPE_OFFSET_THRESHOLD ||
+      info.velocity.x > SWIPE_VELOCITY_THRESHOLD
+    ) {
+      onSwipe(-1);
+    }
+  };
+
+  return (
+    <motion.div
+      custom={direction}
+      variants={cardVariants}
+      initial="enter"
+      animate="center"
+      exit="exit"
+      style={{ x, rotate }}
+      drag={canSwipe && !flipped ? 'x' : false}
+      dragConstraints={{ left: 0, right: 0 }}
+      dragElastic={0.85}
+      onDragEnd={handleDragEnd}
+      whileDrag={{ cursor: 'grabbing' }}
+      className={`perspective-1200 relative z-10 ${
+        canSwipe && !flipped ? 'cursor-grab' : ''
+      }`}
+    >
+      <motion.div
+        animate={{ rotateY: flipped ? 180 : 0 }}
+        transition={{ type: 'spring', stiffness: 220, damping: 24 }}
+        className="preserve-3d relative w-full min-h-[370px] sm:min-h-[395px]"
+      >
+        {/* FRONT FACE */}
+        <div
+          className={`backface-hidden absolute inset-0 surface-float rounded-3xl p-7 sm:p-9 flex flex-col justify-between border-t-4 select-none ${topBorderClass}`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            {cat ? (
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${cat.pillClass}`}
+              >
+                {entry.category === 'boundary' ? (
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                ) : (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: cat.dotColor }}
+                  />
+                )}
+                {cat.label}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 font-mono-meta text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+                <Pin className="h-3 w-3 text-[var(--accent-warm)]" /> Pinned
+              </span>
+            )}
+
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                sound.tick(360);
+                onUnpin(entry);
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              title="Unpin from Home (keeps it in your Vault)"
+            >
+              <PinOff className="h-3.5 w-3.5" />
+              <span>Unpin</span>
+            </button>
+          </div>
+
+          <div className="my-6">
+            <p className="font-serif-editorial text-4xl sm:text-[2.75rem] leading-[1.12] text-[var(--text-primary)]">
+              “{entry.statement}”
+            </p>
+          </div>
+
+          <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
+            {entry.incidents.length > 0 ? (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => {
+                  sound.flip();
+                  setFlipped(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/80 px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-warm)] transition-colors cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent-warm)]" />
+                Read incident
+                {entry.incidents.length > 1 ? `s (${entry.incidents.length})` : ''}
+                <RotateCw className="h-3 w-3 opacity-60" />
+              </button>
+            ) : (
+              <span className="text-xs text-[var(--text-muted)] italic">
+                No incident attached
+              </span>
+            )}
+
+            <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
+              {formatIncidentTimestamp(entry.created_at)}
+            </span>
+          </div>
+        </div>
+
+        {/* BACK FACE: Attached Incidents */}
+        <div className="backface-hidden rotate-y-180 absolute inset-0 surface-float rounded-3xl p-7 sm:p-8 flex flex-col justify-between overflow-hidden">
+          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[var(--border-hairline)] shrink-0">
+            <span className="font-mono-meta text-xs uppercase tracking-wider text-[var(--accent-warm)]">
+              Why you wrote this
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                sound.flip();
+                setFlipped(false);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <RotateCw className="h-3.5 w-3.5" /> Back
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-1">
+            {entry.incidents.map((inc, idx) => {
+              const isLast = idx === entry.incidents.length - 1;
+              return (
+                <div key={inc.id} className={`relative pl-7 ${isLast ? 'pb-1' : 'pb-5'}`}>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute left-[9.25px] top-[14px] w-[1.5px] ${
+                      isLast
+                        ? 'bottom-1 bg-gradient-to-b from-[var(--border-strong)] to-transparent'
+                        : 'bottom-[-2px] bg-[var(--border-strong)]'
+                    }`}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-[5px] top-[3px] h-2.5 w-2.5 rounded-full ring-4 ring-[var(--bg-elevated)] bg-amber-500"
+                  />
+
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono-meta text-[var(--text-muted)]">
+                    <Clock className="h-3 w-3" />
+                    <span>{formatIncidentTimestamp(inc.happened_on)}</span>
+                  </div>
+                  {inc.title && (
+                    <h4 className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
+                      {inc.title}
+                    </h4>
+                  )}
+                  <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                    {inc.story}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pt-3.5 border-t border-[var(--border-hairline)] flex items-center justify-between shrink-0 gap-3">
+            <span className="text-xs text-[var(--text-muted)] italic truncate">
+              “{entry.statement}”
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                sound.flip();
+                setFlipped(false);
+              }}
+              className="rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-warm)] transition-colors cursor-pointer shrink-0"
+            >
+              Flip back
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
 };
 
 export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
@@ -66,34 +276,21 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
   const pinned = entries.filter((e) => e.is_pinned);
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1);
-  const [flipped, setFlipped] = useState(false);
 
   const safeIndex = pinned.length > 0 ? index % pinned.length : 0;
   const current = pinned[safeIndex] || null;
   const nextCard = pinned.length > 1 ? pinned[(safeIndex + 1) % pinned.length] : null;
 
-  const dragX = useMotionValue(0);
-  const rotate = useTransform(dragX, [-260, 0, 260], [-9, 0, 9]);
-  const behindScale = useTransform(dragX, [-220, 0, 220], [0.99, 0.955, 0.99]);
-  const behindOpacity = useTransform(dragX, [-220, 0, 220], [0.95, 0.65, 0.95]);
-
-  useEffect(() => {
-    setFlipped(false);
-    dragX.set(0);
-  }, [current?.id, dragX]);
-
   const go = useCallback(
     (dir: 1 | -1) => {
       if (pinned.length <= 1) return;
       sound.tick(dir === 1 ? 540 : 460);
-      setFlipped(false);
       setDirection(dir);
       setIndex((i) => (i + dir + pinned.length) % pinned.length);
     },
     [pinned.length]
   );
 
-  // Keyboard navigation (Left / Right arrows + Space to flip)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -111,21 +308,6 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [go]);
-
-  const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (pinned.length <= 1) return;
-    if (
-      info.offset.x < -SWIPE_OFFSET_THRESHOLD ||
-      info.velocity.x < -SWIPE_VELOCITY_THRESHOLD
-    ) {
-      go(1);
-    } else if (
-      info.offset.x > SWIPE_OFFSET_THRESHOLD ||
-      info.velocity.x > SWIPE_VELOCITY_THRESHOLD
-    ) {
-      go(-1);
-    }
-  };
 
   if (pinned.length === 0) {
     return (
@@ -164,12 +346,8 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
     );
   }
 
-  const cat = current.category ? CATEGORY_META[current.category] : null;
-  const topBorderClass = cat ? cat.topBorder : NEUTRAL_ACCENT.topBorder;
-
   return (
     <div className="max-w-xl mx-auto">
-      {/* Calm minimal header */}
       <div className="flex items-center justify-between mb-5 px-1">
         <div>
           <span className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--accent-warm)]">
@@ -189,195 +367,27 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
 
       {/* Swipeable Stack Container */}
       <div className="relative pb-6">
-        {/* Third depth layer */}
         {pinned.length > 2 && (
           <div className="pointer-events-none absolute inset-x-8 top-5 bottom-0 rounded-3xl surface-card opacity-35 scale-[0.92]" />
         )}
 
-        {/* Next card peeking smoothly underneath */}
         {nextCard && (
-          <motion.div
-            style={{ scale: behindScale, opacity: behindOpacity }}
-            className="pointer-events-none absolute inset-x-3 top-2.5 bottom-3 rounded-3xl surface-card p-8 flex flex-col justify-center"
-          >
+          <div className="pointer-events-none absolute inset-x-3 top-2.5 bottom-3 rounded-3xl surface-card p-8 flex flex-col justify-center opacity-65 scale-[0.96]">
             <p className="font-serif-editorial text-3xl text-[var(--text-muted)]/60 line-clamp-2">
               “{nextCard.statement}”
             </p>
-          </motion.div>
+          </div>
         )}
 
-        {/* Active Draggable & Flippable Card */}
         <AnimatePresence mode="popLayout" custom={direction}>
-          <motion.div
+          <SwipeCard
             key={current.id}
-            custom={direction}
-            variants={cardVariants}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            style={{ x: dragX, rotate }}
-            drag={pinned.length > 1 && !flipped ? 'x' : false}
-            dragConstraints={{ left: 0, right: 0 }}
-            dragElastic={0.85}
-            onDragEnd={handleDragEnd}
-            transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-            whileDrag={{ cursor: 'grabbing' }}
-            className={`perspective-1200 relative z-10 ${
-              pinned.length > 1 && !flipped ? 'cursor-grab' : ''
-            }`}
-          >
-            <motion.div
-              animate={{ rotateY: flipped ? 180 : 0 }}
-              transition={{ type: 'spring', stiffness: 220, damping: 24 }}
-              className="preserve-3d relative w-full min-h-[370px] sm:min-h-[395px]"
-            >
-              {/* FRONT FACE */}
-              <div
-                className={`backface-hidden absolute inset-0 surface-float rounded-3xl p-7 sm:p-9 flex flex-col justify-between border-t-4 select-none ${topBorderClass}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  {cat ? (
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${cat.pillClass}`}
-                    >
-                      {current.category === 'boundary' ? (
-                        <ShieldAlert className="h-3.5 w-3.5" />
-                      ) : (
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: cat.dotColor }}
-                        />
-                      )}
-                      {cat.label}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 font-mono-meta text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                      <Pin className="h-3 w-3 text-[var(--accent-warm)]" /> Pinned
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => {
-                      sound.tick(360);
-                      onUnpin(current);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                    title="Unpin from Home (keeps it in your Vault)"
-                  >
-                    <PinOff className="h-3.5 w-3.5" />
-                    <span>Unpin</span>
-                  </button>
-                </div>
-
-                {/* Main Statement */}
-                <div className="my-6">
-                  <p className="font-serif-editorial text-4xl sm:text-[2.75rem] leading-[1.12] text-[var(--text-primary)]">
-                    “{current.statement}”
-                  </p>
-                </div>
-
-                {/* Footer: Flip to Incident + Subtle Timestamp */}
-                <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
-                  {current.incidents.length > 0 ? (
-                    <button
-                      type="button"
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => {
-                        sound.flip();
-                        setFlipped(true);
-                      }}
-                      className="inline-flex items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/80 px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-warm)] transition-colors cursor-pointer"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-[var(--accent-warm)]" />
-                      Read incident
-                      {current.incidents.length > 1 ? `s (${current.incidents.length})` : ''}
-                      <RotateCw className="h-3 w-3 opacity-60" />
-                    </button>
-                  ) : (
-                    <span className="text-xs text-[var(--text-muted)] italic">
-                      No incident attached
-                    </span>
-                  )}
-
-                  <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
-                    {formatIncidentTimestamp(current.created_at)}
-                  </span>
-                </div>
-              </div>
-
-              {/* BACK FACE: Attached Incidents */}
-              <div className="backface-hidden rotate-y-180 absolute inset-0 surface-float rounded-3xl p-7 sm:p-8 flex flex-col justify-between overflow-hidden">
-                <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[var(--border-hairline)] shrink-0">
-                  <span className="font-mono-meta text-xs uppercase tracking-wider text-[var(--accent-warm)]">
-                    Why you wrote this
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.flip();
-                      setFlipped(false);
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    <RotateCw className="h-3.5 w-3.5" /> Back
-                  </button>
-                </div>
-
-                <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-1">
-                  {current.incidents.map((inc, idx) => {
-                    const isLast = idx === current.incidents.length - 1;
-                    return (
-                      <div key={inc.id} className={`relative pl-7 ${isLast ? 'pb-1' : 'pb-5'}`}>
-                        <span
-                          aria-hidden="true"
-                          className={`absolute left-[9.25px] top-[14px] w-[1.5px] ${
-                            isLast
-                              ? 'bottom-1 bg-gradient-to-b from-[var(--border-strong)] to-transparent'
-                              : 'bottom-[-2px] bg-[var(--border-strong)]'
-                          }`}
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="absolute left-[5px] top-[3px] h-2.5 w-2.5 rounded-full ring-4 ring-[var(--bg-elevated)] bg-amber-500"
-                        />
-
-                        <div className="flex items-center gap-1.5 text-[11px] font-mono-meta text-[var(--text-muted)]">
-                          <Clock className="h-3 w-3" />
-                          <span>{formatIncidentTimestamp(inc.happened_on)}</span>
-                        </div>
-                        {inc.title && (
-                          <h4 className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
-                            {inc.title}
-                          </h4>
-                        )}
-                        <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-secondary)]">
-                          {inc.story}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-3.5 border-t border-[var(--border-hairline)] flex items-center justify-between shrink-0 gap-3">
-                  <span className="text-xs text-[var(--text-muted)] italic truncate">
-                    “{current.statement}”
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.flip();
-                      setFlipped(false);
-                    }}
-                    className="rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-warm)] transition-colors cursor-pointer shrink-0"
-                  >
-                    Flip back
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          </motion.div>
+            entry={current}
+            canSwipe={pinned.length > 1}
+            direction={direction}
+            onSwipe={go}
+            onUnpin={onUnpin}
+          />
         </AnimatePresence>
       </div>
 
@@ -405,7 +415,6 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
                     if (idx === safeIndex) return;
                     sound.tick(520);
                     setDirection(idx > safeIndex ? 1 : -1);
-                    setFlipped(false);
                     setIndex(idx);
                   }}
                   aria-label={`View pinned card ${idx + 1}`}
