@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   motion,
   AnimatePresence,
@@ -64,6 +64,58 @@ const cardVariants = {
     zIndex: 30,
     transition: { duration: 0.34, ease: MAC_EASE },
   }),
+};
+
+interface AutoFitQuoteProps {
+  text: string;
+}
+
+const AutoFitQuote: React.FC<AutoFitQuoteProps> = ({ text }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLParagraphElement>(null);
+
+  const fitText = useCallback(() => {
+    const container = containerRef.current;
+    const el = textRef.current;
+    if (!container || !el) return;
+
+    const maxFont =
+      text.length <= 42 ? 44 : text.length <= 80 ? 38 : text.length <= 135 ? 32 : 26;
+    const minFont = 18;
+    const availHeight = container.clientHeight;
+    if (availHeight <= 0) return;
+
+    let size = maxFont;
+    el.style.fontSize = `${size}px`;
+
+    while (el.scrollHeight > availHeight && size > minFont) {
+      size -= 2;
+      el.style.fontSize = `${size}px`;
+    }
+  }, [text]);
+
+  useLayoutEffect(() => {
+    fitText();
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => fitText());
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [fitText]);
+
+  return (
+    <div ref={containerRef} className="flex-1 min-h-0 my-4 flex items-center overflow-hidden">
+      <p
+        ref={textRef}
+        className="relative pl-[0.38em] font-serif-editorial leading-[1.15] text-[var(--text-primary)] w-full break-words"
+      >
+        <span aria-hidden="true" className="absolute left-0 top-0 select-none">
+          “
+        </span>
+        {text}”
+      </p>
+    </div>
+  );
 };
 
 interface SwipeCardProps {
@@ -168,13 +220,9 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
             </button>
           </div>
 
-          <div className="my-6">
-            <p className="font-serif-editorial text-4xl sm:text-[2.75rem] leading-[1.12] text-[var(--text-primary)]">
-              “{entry.statement}”
-            </p>
-          </div>
+          <AutoFitQuote text={entry.statement} />
 
-          <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
+          <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3 shrink-0">
             {entry.incidents.length > 0 ? (
               <button
                 type="button"
