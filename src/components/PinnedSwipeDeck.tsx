@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   animate,
+  AnimatePresence,
   motion,
   useMotionValue,
   useTransform,
@@ -11,7 +12,6 @@ import {
   Pin,
   PinOff,
   Plus,
-  RotateCw,
   Sparkles,
 } from 'lucide-react';
 import type { Entry } from '../types';
@@ -349,8 +349,10 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
               </span>
 
               {isFront && (
-                <button
+                <motion.button
                   type="button"
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.92 }}
                   onPointerDown={(e) => e.stopPropagation()}
                   onMouseEnter={() => setPinHover(true)}
                   onMouseLeave={() => setPinHover(false)}
@@ -359,107 +361,83 @@ const SlideFanCard: React.FC<SlideFanCardProps> = ({
                     sound.tick(360);
                     onUnpin(entry);
                   }}
-                  className={`h-7 px-2 -mr-1.5 rounded-full inline-flex items-center gap-1 text-[11px] font-medium transition-all duration-200 cursor-pointer ${
+                  className={`h-7 w-7 -mr-1 rounded-full inline-flex items-center justify-center transition-colors duration-200 cursor-pointer ${
                     pinHover
-                      ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
+                      ? 'bg-rose-500/15 text-rose-500 dark:text-rose-400'
                       : 'text-[var(--text-muted)]/60 group-hover/card:text-[var(--accent-warm)]'
                   }`}
-                  title="Unpin from deck (keeps it in your Vault)"
+                  title="Unpin from deck"
                   aria-label="Unpin from deck"
                 >
-                  {pinHover ? (
-                    <>
-                      <PinOff className="h-3.5 w-3.5" />
-                      <span>Unpin</span>
-                    </>
-                  ) : (
-                    <Pin className="h-3.5 w-3.5 fill-current" />
-                  )}
-                </button>
+                  <AnimatePresence mode="wait" initial={false}>
+                    {pinHover ? (
+                      <motion.span
+                        key="unpin"
+                        initial={{ opacity: 0, scale: 0.55, rotate: -28 }}
+                        animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                        exit={{ opacity: 0, scale: 0.55, rotate: 24 }}
+                        transition={{ duration: 0.16, ease: MAC_EASE }}
+                        className="inline-flex"
+                      >
+                        <PinOff className="h-3.5 w-3.5" />
+                      </motion.span>
+                    ) : (
+                      <motion.span
+                        key="pin"
+                        initial={{ opacity: 0, scale: 0.55, rotate: 24 }}
+                        animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                        exit={{ opacity: 0, scale: 0.55, rotate: -28 }}
+                        transition={{ duration: 0.16, ease: MAC_EASE }}
+                        className="inline-flex"
+                      >
+                        <Pin className="h-3.5 w-3.5 fill-current" />
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </motion.button>
               )}
             </div>
           </div>
         </div>
 
-        {/* BACK FACE: Attached Incidents (click back or button to flip back) */}
+        {/* BACK FACE: Attached Incidents — click anywhere to flip back */}
         <div
           onClick={(e) => {
             e.stopPropagation();
             sound.flip();
             setFlipped(false);
           }}
-          className="backface-hidden rotate-y-180 absolute inset-0 surface-float rounded-3xl p-7 sm:p-8 flex flex-col justify-between overflow-hidden"
+          className="backface-hidden rotate-y-180 absolute inset-0 surface-float rounded-3xl p-7 sm:p-8 flex flex-col justify-between overflow-hidden cursor-pointer select-none"
         >
-          <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[var(--border-hairline)] shrink-0">
+          <div className="pb-3.5 border-b border-[var(--border-hairline)] shrink-0">
             <span className="font-mono-meta text-xs uppercase tracking-wider text-[var(--accent-warm)]">
               Why you wrote this
             </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                sound.flip();
-                setFlipped(false);
-              }}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              <RotateCw className="h-3.5 w-3.5" /> Back
-            </button>
           </div>
 
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex-1 min-h-0 overflow-y-auto py-4 pr-1 cursor-default"
-          >
-            {entry.incidents.map((inc, idx) => {
-              const isLast = idx === entry.incidents.length - 1;
-              return (
-                <div key={inc.id} className={`relative pl-7 ${isLast ? 'pb-1' : 'pb-5'}`}>
-                  <span
-                    aria-hidden="true"
-                    className={`absolute left-[9.25px] top-[14px] w-[1.5px] ${
-                      isLast
-                        ? 'bottom-1 bg-gradient-to-b from-[var(--border-strong)] to-transparent'
-                        : 'bottom-[-2px] bg-[var(--border-strong)]'
-                    }`}
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-[5px] top-[3px] h-2.5 w-2.5 rounded-full ring-4 ring-[var(--bg-elevated)] bg-amber-500"
-                  />
-
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono-meta text-[var(--text-muted)]">
-                    <Clock className="h-3 w-3" />
-                    <span>{formatIncidentTimestamp(inc.happened_on)}</span>
-                  </div>
-                  {inc.title && (
-                    <h4 className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
-                      {inc.title}
-                    </h4>
-                  )}
-                  <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-secondary)]">
-                    {inc.story}
-                  </p>
+          <div className="flex-1 min-h-0 overflow-y-auto py-4 pr-1 space-y-5">
+            {entry.incidents.map((inc) => (
+              <div key={inc.id}>
+                <div className="flex items-center gap-1.5 text-[11px] font-mono-meta text-[var(--text-muted)]">
+                  <Clock className="h-3 w-3" />
+                  <span>{formatIncidentTimestamp(inc.happened_on)}</span>
                 </div>
-              );
-            })}
+                {inc.title && (
+                  <h4 className="mt-1.5 text-sm font-semibold text-[var(--text-primary)]">
+                    {inc.title}
+                  </h4>
+                )}
+                <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                  {inc.story}
+                </p>
+              </div>
+            ))}
           </div>
 
-          <div className="pt-3.5 border-t border-[var(--border-hairline)] flex items-center justify-between shrink-0 gap-3">
-            <span className="text-xs text-[var(--text-muted)] italic truncate">
+          <div className="pt-3.5 border-t border-[var(--border-hairline)] shrink-0">
+            <span className="block text-xs text-[var(--text-muted)] italic truncate">
               “{entry.statement}”
             </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                sound.flip();
-                setFlipped(false);
-              }}
-              className="rounded-full border border-[var(--border-strong)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-warm)] transition-colors cursor-pointer shrink-0"
-            >
-              Flip back
-            </button>
           </div>
         </div>
       </motion.div>
