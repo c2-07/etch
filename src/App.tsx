@@ -288,80 +288,24 @@ export function App() {
 
   return (
     <div className="min-h-screen paper-grain flex flex-col overflow-x-clip">
-      {/* Sticky Glassmorphic Header */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-page)]/85 backdrop-blur-md">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      {/* Minimal Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)]/80 bg-[var(--bg-page)]/80 backdrop-blur-md">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Brand */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="h-8 w-8 rounded-lg bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] flex items-center justify-center shadow-xs shrink-0">
-              <Feather className="h-4 w-4" />
+            <div className="h-7 w-7 rounded-lg bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] flex items-center justify-center shadow-xs shrink-0">
+              <Feather className="h-3.5 w-3.5" />
             </div>
             <div className="leading-none flex items-baseline whitespace-nowrap">
-              <span className="font-semibold tracking-tight text-base">Etch</span>
-              <span className="hidden lg:inline font-mono-meta text-[10px] uppercase tracking-widest text-[var(--text-muted)] ml-2">
+              <span className="font-semibold tracking-tight text-[15px]">Etch</span>
+              <span className="hidden sm:inline font-mono-meta text-[10px] uppercase tracking-widest text-[var(--text-muted)] ml-2">
                 {user.name}’s manual
               </span>
             </div>
           </div>
 
-          {/* Center Navigation Pills */}
-          <nav className="flex items-center p-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] shrink-0">
-            {navItems.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    sound.tick(540);
-                    setActiveTab(item.id);
-                  }}
-                  className={`relative z-10 px-3 sm:px-4 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-                    active
-                      ? 'text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {active && (
-                    <motion.div
-                      layoutId="main-nav-pill"
-                      transition={MAC_SPRING_CONTROL}
-                      className="absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-xs -z-10"
-                    />
-                  )}
-                  {item.icon}
-                  <span>{item.label}</span>
-                  {item.count !== undefined && item.count > 0 && (
-                    <span className="font-mono-meta text-[10px] text-[var(--text-muted)]">
-                      {item.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Right Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <motion.button
-              whileHover={{ y: -1 }}
-              whileTap={{ scale: 0.96 }}
-              type="button"
-              onClick={() => {
-                sound.tick(600);
-                setEditingEntry(null);
-                setComposerOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-3.5 py-1.5 text-xs font-semibold hover:opacity-92 transition-opacity cursor-pointer shadow-xs"
-              title="New Etch (shortcut: N)"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Etch</span>
-              <kbd className="hidden md:inline-block font-mono-meta text-[9px] opacity-65 border border-current/30 rounded px-1 ml-0.5">
-                N
-              </kbd>
-            </motion.button>
-
+          {/* Right Utility Controls */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -401,7 +345,7 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-8 sm:pt-10 pb-28">
         <AnimatePresence mode="wait">
           {activeTab === 'home' && (
             <motion.div
@@ -546,6 +490,72 @@ export function App() {
         </AnimatePresence>
       </main>
 
+      {/* Floating Bottom Dock Navigation + Add Etch */}
+      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-3 max-w-full">
+        <nav
+          aria-label="Primary navigation"
+          className="flex items-center gap-1 p-1.5 rounded-full bg-[var(--bg-elevated)]/88 backdrop-blur-xl border border-[var(--border-hairline)] shadow-[var(--shadow-float)]"
+        >
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  sound.tick(540);
+                  setActiveTab(item.id);
+                }}
+                className={`relative z-10 isolate px-3.5 sm:px-4 py-2 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {active && (
+                  <motion.div
+                    layoutId="floating-nav-pill"
+                    transition={MAC_SPRING_CONTROL}
+                    className="absolute inset-0 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)] -z-10"
+                  />
+                )}
+                {item.icon}
+                <span>{item.label}</span>
+                {item.count !== undefined && item.count > 0 && (
+                  <span className="font-mono-meta text-[10px] text-[var(--text-muted)]">
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          <span
+            aria-hidden="true"
+            className="h-5 w-px bg-[var(--border-hairline)] mx-1 shrink-0"
+          />
+
+          <motion.button
+            whileHover={{ y: -0.5 }}
+            whileTap={{ scale: 0.96 }}
+            type="button"
+            onClick={() => {
+              sound.tick(600);
+              setEditingEntry(null);
+              setComposerOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity cursor-pointer whitespace-nowrap shadow-xs"
+            title="Add an Etch (shortcut: N)"
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={2.4} />
+            <span>Add Etch</span>
+            <kbd className="hidden sm:inline-block font-mono-meta text-[9px] opacity-65 border border-current/30 rounded px-1 ml-0.5">
+              N
+            </kbd>
+          </motion.button>
+        </nav>
+      </div>
+
       {/* Composer Modal */}
       <ComposerModal
         open={composerOpen}
@@ -554,16 +564,16 @@ export function App() {
         onSave={handleSaveEntry}
       />
 
-      {/* Toast Notification with optional Undo */}
+      {/* Toast Notification positioned cleanly above floating dock */}
       <AnimatePresence>
         {toast && (
           <motion.div
             key={toast.id}
-            initial={{ opacity: 0, y: 14, scale: 0.97 }}
+            initial={{ opacity: 0, y: 12, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.97 }}
+            exit={{ opacity: 0, y: 8, scale: 0.97 }}
             transition={MAC_SHEET}
-            className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2.5 text-xs font-medium shadow-lg"
+            className="fixed bottom-22 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2.5 text-xs font-medium shadow-lg whitespace-nowrap"
           >
             <span>{toast.message}</span>
             {toast.undoAction && (
