@@ -1,14 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   motion,
-  AnimatePresence,
   useMotionValue,
   useTransform,
   type PanInfo,
 } from 'framer-motion';
 import {
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Pin,
   PinOff,
@@ -19,7 +16,96 @@ import {
 import type { Entry } from '../types';
 import { formatIncidentTimestamp } from '../lib/constants';
 import { sound } from '../lib/sound';
-import { MAC_EASE, MAC_FLIP, MAC_SPRING_SMOOTH } from '../lib/motion';
+import { MAC_EASE, MAC_FLIP, MAC_SPRING_CONTROL, MAC_SPRING_SMOOTH } from '../lib/motion';
+
+export type DeckStyle = 'tuck' | 'fan' | 'lift' | 'toss';
+
+interface SlotPose {
+  x: number;
+  y: number;
+  rotate: number;
+  scale: number;
+  opacity: number;
+}
+
+interface StyleConfig {
+  id: DeckStyle;
+  label: string;
+  description: string;
+  /** Resting poses for depth 0 (top), 1, 2, 3+ */
+  slots: [SlotPose, SlotPose, SlotPose, SlotPose];
+  /** Mid-flight pose when pulling top card out to send behind */
+  outPose: (dir: 1 | -1) => { x: number; y: number; rotate: number; scale: number };
+  /** Mid-flight pose when pulling back card out to bring to front */
+  pullPose: (dir: 1 | -1) => { x: number; y: number; rotate: number; scale: number };
+  phaseMs: number;
+  settleTransition:
+    | typeof MAC_SPRING_SMOOTH
+    | { type: 'spring'; stiffness: number; damping: number; mass: number };
+}
+
+const DECK_STYLES: Record<DeckStyle, StyleConfig> = {
+  tuck: {
+    id: 'tuck',
+    label: 'Tuck',
+    description: 'Classic playing-card shuffle to the back',
+    slots: [
+      { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
+      { x: 18, y: 10, rotate: 3.4, scale: 0.96, opacity: 0.94 },
+      { x: -14, y: 18, rotate: -2.8, scale: 0.92, opacity: 0.82 },
+      { x: 6, y: 24, rotate: 1.5, scale: 0.88, opacity: 0.55 },
+    ],
+    outPose: (dir) => ({ x: -dir * 235, y: -10, rotate: -dir * 11, scale: 0.96 }),
+    pullPose: (dir) => ({ x: dir * 215, y: -8, rotate: dir * 9, scale: 0.96 }),
+    phaseMs: 210,
+    settleTransition: MAC_SPRING_SMOOTH,
+  },
+  fan: {
+    id: 'fan',
+    label: 'Fan',
+    description: 'Hand-of-cards fanned arc',
+    slots: [
+      { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
+      { x: 30, y: 10, rotate: 5.5, scale: 0.955, opacity: 0.94 },
+      { x: -26, y: 14, rotate: -5, scale: 0.915, opacity: 0.82 },
+      { x: 16, y: 20, rotate: 3, scale: 0.875, opacity: 0.55 },
+    ],
+    outPose: (dir) => ({ x: -dir * 265, y: 26, rotate: -dir * 18, scale: 0.95 }),
+    pullPose: (dir) => ({ x: dir * 245, y: 22, rotate: dir * 15, scale: 0.95 }),
+    phaseMs: 220,
+    settleTransition: MAC_SPRING_SMOOTH,
+  },
+  lift: {
+    id: 'lift',
+    label: 'Lift',
+    description: 'Vertical peel and tuck underneath',
+    slots: [
+      { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
+      { x: 8, y: 16, rotate: 2.1, scale: 0.96, opacity: 0.94 },
+      { x: -8, y: 28, rotate: -2.1, scale: 0.92, opacity: 0.82 },
+      { x: 4, y: 38, rotate: 1.2, scale: 0.88, opacity: 0.55 },
+    ],
+    outPose: (dir) => ({ x: -dir * 45, y: -155, rotate: -dir * 5, scale: 0.93 }),
+    pullPose: (dir) => ({ x: dir * 45, y: 135, rotate: dir * 4, scale: 0.93 }),
+    phaseMs: 215,
+    settleTransition: MAC_SPRING_SMOOTH,
+  },
+  toss: {
+    id: 'toss',
+    label: 'Toss',
+    description: 'Crisp springy desk-card flick',
+    slots: [
+      { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
+      { x: -16, y: 10, rotate: -3.8, scale: 0.96, opacity: 0.94 },
+      { x: 20, y: 16, rotate: 4.2, scale: 0.92, opacity: 0.82 },
+      { x: -8, y: 23, rotate: -2, scale: 0.88, opacity: 0.55 },
+    ],
+    outPose: (dir) => ({ x: -dir * 285, y: -24, rotate: -dir * 16, scale: 0.95 }),
+    pullPose: (dir) => ({ x: dir * 255, y: -18, rotate: dir * 14, scale: 0.95 }),
+    phaseMs: 185,
+    settleTransition: { type: 'spring', stiffness: 320, damping: 24, mass: 0.85 },
+  },
+};
 
 interface PinnedSwipeDeckProps {
   entries: Entry[];
@@ -28,37 +114,8 @@ interface PinnedSwipeDeckProps {
   onJumpToVault: () => void;
 }
 
-const SWIPE_OFFSET_THRESHOLD = 90;
-const SWIPE_VELOCITY_THRESHOLD = 400;
-
-const cardVariants = {
-  enter: (dir: number) => ({
-    opacity: 0.35,
-    x: dir === 1 ? 0 : -150,
-    y: dir === 1 ? 10 : 0,
-    scale: dir === 1 ? 0.96 : 0.975,
-    rotate: dir === 1 ? 0 : -4,
-    zIndex: 10,
-  }),
-  center: {
-    opacity: 1,
-    x: 0,
-    y: 0,
-    scale: 1,
-    rotate: 0,
-    zIndex: 20,
-    transition: MAC_SPRING_SMOOTH,
-  },
-  exit: (dir: number) => ({
-    opacity: 0,
-    x: -dir * 300,
-    y: 0,
-    rotate: -dir * 9,
-    scale: 0.96,
-    zIndex: 30,
-    transition: { duration: 0.34, ease: MAC_EASE },
-  }),
-};
+const SWIPE_OFFSET_THRESHOLD = 85;
+const SWIPE_VELOCITY_THRESHOLD = 380;
 
 interface AutoFitQuoteProps {
   text: string;
@@ -112,58 +169,139 @@ const AutoFitQuote: React.FC<AutoFitQuoteProps> = ({ text }) => {
   );
 };
 
-interface SwipeCardProps {
+interface PhysicalCardProps {
   entry: Entry;
-  canSwipe: boolean;
-  direction: 1 | -1;
-  onSwipe: (dir: 1 | -1) => void;
+  depth: number;
+  totalCount: number;
+  styleCfg: StyleConfig;
+  flightState: { kind: 'toBack' | 'toFront'; dir: 1 | -1 } | null;
+  canInteract: boolean;
+  onSendToBack: (dir?: 1 | -1) => void;
+  onBringFromBack: (dir?: 1 | -1) => void;
+  onSelectBehind: () => void;
   onUnpin: (entry: Entry) => Promise<void>;
 }
 
-const SwipeCard: React.FC<SwipeCardProps> = ({
+const PhysicalCard: React.FC<PhysicalCardProps> = ({
   entry,
-  canSwipe,
-  direction,
-  onSwipe,
+  depth,
+  totalCount,
+  styleCfg,
+  flightState,
+  canInteract,
+  onSendToBack,
+  onBringFromBack,
+  onSelectBehind,
   onUnpin,
 }) => {
   const [flipped, setFlipped] = useState(false);
+  const draggedRef = useRef(false);
 
-  // Isolated motion values per card instance so exiting cards never mutate entering cards
-  const x = useMotionValue(0);
-  const rotate = useTransform(x, [-260, 0, 260], [-9, 0, 9]);
+  const isFront = depth === 0;
+
+  useEffect(() => {
+    if (!isFront && flipped) setFlipped(false);
+  }, [isFront, flipped]);
+
+  const dragX = useMotionValue(0);
+  const dragRotate = useTransform(dragX, [-260, 0, 260], [-10, 0, 10]);
+
+  const slotIdx = Math.min(depth, 3);
+  const slot = styleCfg.slots[slotIdx];
+
+  // Compute target pose & z-index
+  let targetX = slot.x;
+  let targetY = slot.y;
+  let targetRotate = slot.rotate;
+  let targetScale = slot.scale;
+  let targetOpacity = depth > 3 ? 0 : slot.opacity;
+  let zIndex = Math.max(1, 30 - depth * 6);
+
+  if (flightState) {
+    if (flightState.kind === 'toBack') {
+      const out = styleCfg.outPose(flightState.dir);
+      targetX = out.x;
+      targetY = out.y;
+      targetRotate = out.rotate;
+      targetScale = out.scale;
+      targetOpacity = 0.96;
+      zIndex = 40;
+    } else {
+      const pull = styleCfg.pullPose(flightState.dir);
+      targetX = pull.x;
+      targetY = pull.y;
+      targetRotate = pull.rotate;
+      targetScale = pull.scale;
+      targetOpacity = 0.96;
+      zIndex = 5;
+    }
+  }
+
+  const handleDragStart = () => {
+    draggedRef.current = true;
+  };
 
   const handleDragEnd = (_: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
-    if (!canSwipe) return;
+    window.setTimeout(() => {
+      draggedRef.current = false;
+    }, 60);
+
+    if (!canInteract || totalCount <= 1) return;
+
     if (
       info.offset.x < -SWIPE_OFFSET_THRESHOLD ||
       info.velocity.x < -SWIPE_VELOCITY_THRESHOLD
     ) {
-      onSwipe(1);
+      onSendToBack(1);
     } else if (
       info.offset.x > SWIPE_OFFSET_THRESHOLD ||
       info.velocity.x > SWIPE_VELOCITY_THRESHOLD
     ) {
-      onSwipe(-1);
+      onBringFromBack(1);
+    }
+  };
+
+  const handleCardClick = () => {
+    if (draggedRef.current || flipped || totalCount <= 1) return;
+    if (isFront) {
+      onSendToBack(1);
+    } else {
+      onSelectBehind();
     }
   };
 
   return (
     <motion.div
-      custom={direction}
-      variants={cardVariants}
-      initial="enter"
-      animate="center"
-      exit="exit"
-      style={{ x, rotate }}
-      drag={canSwipe && !flipped ? 'x' : false}
+      animate={{
+        x: targetX,
+        y: targetY,
+        rotate: targetRotate,
+        scale: targetScale,
+        opacity: targetOpacity,
+      }}
+      transition={
+        flightState
+          ? { duration: styleCfg.phaseMs / 1000, ease: MAC_EASE }
+          : styleCfg.settleTransition
+      }
+      style={{
+        zIndex,
+        ...(isFront && !flightState ? { x: dragX, rotate: dragRotate } : {}),
+      }}
+      drag={isFront && canInteract && totalCount > 1 && !flipped && !flightState ? 'x' : false}
       dragConstraints={{ left: 0, right: 0 }}
-      dragElastic={0.82}
+      dragElastic={0.85}
       dragTransition={{ bounceStiffness: 260, bounceDamping: 32 }}
+      onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
+      onClick={handleCardClick}
       whileDrag={{ cursor: 'grabbing' }}
       className={`perspective-1200 absolute inset-0 ${
-        canSwipe && !flipped ? 'cursor-grab' : ''
+        totalCount > 1 && !flipped
+          ? isFront
+            ? 'cursor-pointer active:cursor-grabbing'
+            : 'cursor-pointer'
+          : ''
       }`}
     >
       <motion.div
@@ -172,25 +310,32 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
         className="preserve-3d relative w-full h-full"
       >
         {/* FRONT FACE */}
-        <div className="backface-hidden absolute inset-0 surface-float rounded-3xl p-7 sm:p-9 flex flex-col justify-between select-none">
+        <div
+          className={`backface-hidden absolute inset-0 rounded-3xl p-7 sm:p-9 flex flex-col justify-between select-none transition-shadow duration-300 ${
+            isFront ? 'surface-float' : 'surface-card'
+          }`}
+        >
           <div className="flex items-center justify-between gap-2 shrink-0">
             <span className="inline-flex items-center gap-1.5 font-mono-meta text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
               <Pin className="h-3 w-3 text-[var(--accent-warm)]" /> Pinned
             </span>
 
-            <button
-              type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => {
-                sound.tick(360);
-                onUnpin(entry);
-              }}
-              className="inline-flex items-center gap-1 rounded-full border border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-              title="Unpin from Home (keeps it in your Vault)"
-            >
-              <PinOff className="h-3.5 w-3.5" />
-              <span>Unpin</span>
-            </button>
+            {isFront && (
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  sound.tick(360);
+                  onUnpin(entry);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-transparent hover:border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                title="Unpin from Home (keeps it in your Vault)"
+              >
+                <PinOff className="h-3.5 w-3.5" />
+                <span>Unpin</span>
+              </button>
+            )}
           </div>
 
           <AutoFitQuote text={entry.statement} />
@@ -200,7 +345,9 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
               <button
                 type="button"
                 onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!isFront) return;
                   sound.flip();
                   setFlipped(true);
                 }}
@@ -224,7 +371,10 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
         </div>
 
         {/* BACK FACE: Attached Incidents */}
-        <div className="backface-hidden rotate-y-180 absolute inset-0 surface-float rounded-3xl p-7 sm:p-8 flex flex-col justify-between overflow-hidden">
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="backface-hidden rotate-y-180 absolute inset-0 surface-float rounded-3xl p-7 sm:p-8 flex flex-col justify-between overflow-hidden"
+        >
           <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-[var(--border-hairline)] shrink-0">
             <span className="font-mono-meta text-xs uppercase tracking-wider text-[var(--accent-warm)]">
               Why you wrote this
@@ -305,20 +455,71 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
 }) => {
   const pinned = entries.filter((e) => e.is_pinned);
   const [index, setIndex] = useState(0);
-  const [direction, setDirection] = useState<1 | -1>(1);
+  const [deckStyle, setDeckStyle] = useState<DeckStyle>(() => {
+    try {
+      const saved = localStorage.getItem('etch_deck_style') as DeckStyle | null;
+      if (saved && saved in DECK_STYLES) return saved;
+    } catch {
+      // ignore
+    }
+    return 'tuck';
+  });
 
-  const safeIndex = pinned.length > 0 ? index % pinned.length : 0;
-  const current = pinned[safeIndex] || null;
-  const nextCard = pinned.length > 1 ? pinned[(safeIndex + 1) % pinned.length] : null;
+  const [flight, setFlight] = useState<{
+    id: string;
+    kind: 'toBack' | 'toFront';
+    dir: 1 | -1;
+  } | null>(null);
+  const flightTimerRef = useRef<number | null>(null);
 
-  const go = useCallback(
-    (dir: 1 | -1) => {
-      if (pinned.length <= 1) return;
-      sound.tick(dir === 1 ? 540 : 460);
-      setDirection(dir);
-      setIndex((i) => (i + dir + pinned.length) % pinned.length);
+  useEffect(() => {
+    try {
+      localStorage.setItem('etch_deck_style', deckStyle);
+    } catch {
+      // ignore
+    }
+  }, [deckStyle]);
+
+  useEffect(() => {
+    return () => {
+      if (flightTimerRef.current) window.clearTimeout(flightTimerRef.current);
+    };
+  }, []);
+
+  const styleCfg = DECK_STYLES[deckStyle];
+  const safeIndex = pinned.length > 0 ? ((index % pinned.length) + pinned.length) % pinned.length : 0;
+
+  // Send top card physically out, then drop behind to the back of the deck
+  const sendTopToBack = useCallback(
+    (dir: 1 | -1 = 1) => {
+      if (pinned.length <= 1 || flight) return;
+      const topEntry = pinned[safeIndex];
+      if (!topEntry) return;
+      sound.tick(540);
+      setFlight({ id: topEntry.id, kind: 'toBack', dir });
+      flightTimerRef.current = window.setTimeout(() => {
+        setIndex((i) => (i + 1) % pinned.length);
+        setFlight(null);
+      }, styleCfg.phaseMs);
     },
-    [pinned.length]
+    [pinned, safeIndex, flight, styleCfg.phaseMs]
+  );
+
+  // Pull the rear card out from behind and swing it onto the front of the deck
+  const bringBackToFront = useCallback(
+    (dir: 1 | -1 = 1) => {
+      if (pinned.length <= 1 || flight) return;
+      const prevIdx = (safeIndex - 1 + pinned.length) % pinned.length;
+      const rearEntry = pinned[prevIdx];
+      if (!rearEntry) return;
+      sound.tick(460);
+      setFlight({ id: rearEntry.id, kind: 'toFront', dir });
+      flightTimerRef.current = window.setTimeout(() => {
+        setIndex(prevIdx);
+        setFlight(null);
+      }, styleCfg.phaseMs);
+    },
+    [pinned, safeIndex, flight, styleCfg.phaseMs]
   );
 
   useEffect(() => {
@@ -329,15 +530,15 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
       }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        go(1);
+        sendTopToBack(1);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        go(-1);
+        bringBackToFront(1);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go]);
+  }, [sendTopToBack, bringBackToFront]);
 
   if (pinned.length === 0) {
     return (
@@ -350,8 +551,8 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
             Nothing pinned yet.
           </h2>
           <p className="text-sm text-[var(--text-secondary)] mt-2 max-w-sm mx-auto leading-relaxed">
-            Pin anything you want to keep close. It stays right here on your swipe deck until you
-            unpin it.
+            Pin anything you want to keep close. It stays right here on your deck until you unpin
+            it.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
             <button
@@ -376,99 +577,91 @@ export const PinnedSwipeDeck: React.FC<PinnedSwipeDeckProps> = ({
     );
   }
 
+  // Order cards starting from safeIndex, keeping stable React keys by entry.id
+  const ordered = pinned.map((_, offset) => ({
+    entry: pinned[(safeIndex + offset) % pinned.length],
+    depth: offset,
+  }));
+
   return (
     <div className="mx-auto w-full">
-      <div className="flex items-center justify-between mb-5 px-1">
+      {/* Header: Title + Animation Style Chooser + Counter */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6 px-1">
         <div>
           <span className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--accent-warm)]">
             Pinned Deck
           </span>
           <p className="text-xs text-[var(--text-muted)] mt-0.5">
             {pinned.length > 1
-              ? 'Swipe left or right to cycle · Stays pinned until you unpin'
+              ? 'Click or swipe card to shuffle · Swipe right to bring back'
               : 'Stays pinned here until you unpin it'}
           </p>
         </div>
 
-        <span className="font-mono-meta text-xs text-[var(--text-secondary)] rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1">
-          {safeIndex + 1} / {pinned.length}
-        </span>
+        <div className="flex items-center gap-2">
+          {/* Card Animation Style Chooser */}
+          {pinned.length > 1 && (
+            <div
+              role="group"
+              aria-label="Card shuffle animation style"
+              className="inline-flex items-center p-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)]"
+            >
+              {(Object.keys(DECK_STYLES) as DeckStyle[]).map((styleKey) => {
+                const active = deckStyle === styleKey;
+                const cfg = DECK_STYLES[styleKey];
+                return (
+                  <button
+                    key={styleKey}
+                    type="button"
+                    title={cfg.description}
+                    onClick={() => {
+                      sound.tick(540);
+                      setDeckStyle(styleKey);
+                    }}
+                    className={`relative z-10 isolate px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'text-[var(--text-primary)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="deck-style-pill"
+                        transition={MAC_SPRING_CONTROL}
+                        className="absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] shadow-2xs -z-10"
+                      />
+                    )}
+                    {cfg.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <span className="font-mono-meta text-xs text-[var(--text-secondary)] rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 tabular-nums">
+            {safeIndex + 1} / {pinned.length}
+          </span>
+        </div>
       </div>
 
-      {/* Swipeable Stack Container with fixed height so exiting/entering cards overlap cleanly */}
-      <div className="relative h-[380px] sm:h-[400px] mb-7">
-        {pinned.length > 2 && (
-          <div className="pointer-events-none absolute inset-x-7 top-5 -bottom-4 rounded-3xl surface-card opacity-35 scale-[0.92]" />
-        )}
-
-        {nextCard && (
-          <div className="pointer-events-none absolute inset-x-3 top-2.5 -bottom-2 rounded-3xl surface-card p-8 flex flex-col justify-center opacity-65 scale-[0.96]">
-            <p className="font-serif-editorial text-3xl text-[var(--text-muted)]/60 line-clamp-2">
-              “{nextCard.statement}”
-            </p>
-          </div>
-        )}
-
-        <AnimatePresence initial={false} custom={direction}>
-          <SwipeCard
-            key={current.id}
-            entry={current}
-            canSwipe={pinned.length > 1}
-            direction={direction}
-            onSwipe={go}
+      {/* Real Physical Stacked Cards — cards behind visibly peek & tilt */}
+      <div className="relative h-[380px] sm:h-[400px] mb-8 mx-2 sm:mx-4">
+        {ordered.map(({ entry, depth }) => (
+          <PhysicalCard
+            key={entry.id}
+            entry={entry}
+            depth={depth}
+            totalCount={pinned.length}
+            styleCfg={styleCfg}
+            flightState={flight?.id === entry.id ? { kind: flight.kind, dir: flight.dir } : null}
+            canInteract={!flight}
+            onSendToBack={sendTopToBack}
+            onBringFromBack={bringBackToFront}
+            onSelectBehind={() => sendTopToBack(1)}
             onUnpin={onUnpin}
           />
-        </AnimatePresence>
+        ))}
       </div>
-
-      {/* Swipe Navigation Controls & Dot Indicators */}
-      {pinned.length > 1 && (
-        <div className="mt-2 flex items-center justify-center gap-4">
-          <motion.button
-            whileTap={{ scale: 0.92 }}
-            type="button"
-            onClick={() => go(-1)}
-            className="h-9 w-9 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
-            aria-label="Previous pinned etch"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </motion.button>
-
-          <div className="flex items-center gap-1.5">
-            {pinned.map((item, idx) => {
-              const active = idx === safeIndex;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    if (idx === safeIndex) return;
-                    sound.tick(520);
-                    setDirection(idx > safeIndex ? 1 : -1);
-                    setIndex(idx);
-                  }}
-                  aria-label={`View pinned card ${idx + 1}`}
-                  className={`h-2 rounded-full transition-all cursor-pointer ${
-                    active
-                      ? 'w-6 bg-[var(--accent-ink)]'
-                      : 'w-2 bg-[var(--border-strong)] hover:bg-[var(--text-muted)]'
-                  }`}
-                />
-              );
-            })}
-          </div>
-
-          <motion.button
-            whileTap={{ scale: 0.92 }}
-            type="button"
-            onClick={() => go(1)}
-            className="h-9 w-9 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
-            aria-label="Next pinned etch"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </motion.button>
-        </div>
-      )}
     </div>
   );
 };
