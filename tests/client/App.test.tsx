@@ -50,6 +50,8 @@ describe('Etch Website UI (App)', () => {
     expect(signUpBtn).toBeInTheDocument();
 
     await user.click(signUpBtn);
+    expect(screen.getByPlaceholderText('Username')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Email')).not.toBeInTheDocument();
     const passwordInput = screen.getByPlaceholderText(/password \(6\+ chars\)/i);
     await user.type(passwordInput, 'strongpassword123');
     expect(screen.getByText('Strong')).toBeInTheDocument();

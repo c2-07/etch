@@ -44,14 +44,14 @@ A minimal personal manual for keeping thoughts, habits, lessons, and boundaries 
 - **Pinned Deck** — Swipe, drag, trackpad-scroll, or click card edges to browse; click the center to flip and read the origin incident.
 - **Personal Vault** — Search with `/`, press `N` to add an etch, and click any card to expand, edit, delete, or attach more incidents.
 - **No-Friction Start** — Enter just a name for instant local storage, or create an account to sync across devices.
-- **End-to-End Encrypted Cloud Storage** — Accounts store names, emails, thoughts, and incidents encrypted with per-user AES-256-GCM (`HKDF-SHA256`) in Neon Postgres.
+- **End-to-End Encrypted Cloud Storage** — Accounts store names, usernames, thoughts, and incidents encrypted with per-user AES-256-GCM (`HKDF-SHA256`) in Neon Postgres.
 - **System Theme** — Automatically follows your OS light/dark preference with manual toggle.
 
 ## Stack
 
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS, Framer Motion
 - **Backend:** Express on Vercel Functions, Neon Postgres (`@neondatabase/serverless`)
-- **Security:** AES-256-GCM (per-user HKDF keys + AAD), HMAC-SHA256 email index, scrypt passwords, SHA-256 `HttpOnly` sessions
+- **Security:** AES-256-GCM (per-user HKDF keys + AAD), HMAC-SHA256 username index, scrypt passwords, SHA-256 `HttpOnly` sessions
 
 ## Local Setup
 

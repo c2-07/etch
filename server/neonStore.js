@@ -3,9 +3,9 @@ import crypto from 'node:crypto';
 import {
   decryptField,
   encryptField,
-  hashEmailLookup,
   hashPassword,
   hashSessionToken,
+  hashUsernameLookup,
   verifyPassword,
 } from './crypto.js';
 
@@ -262,7 +262,7 @@ export const neonStore = {
     return {
       id: row.id,
       name: decryptField(row.name_enc, row.id),
-      email: decryptField(row.email_enc, row.id),
+      username: decryptField(row.email_enc, row.id),
       is_guest: false,
       created_at: toIso(row.created_at),
     };
@@ -275,29 +275,29 @@ export const neonStore = {
     await sql`DELETE FROM etch_sessions WHERE token_hash = ${hashSessionToken(token)}`;
   },
 
-  async registerUser({ name, email, password }) {
+  async registerUser({ name, username, password }) {
     await ensureSchema();
     const sql = getSql();
-    const emailHash = hashEmailLookup(email);
+    const usernameHash = hashUsernameLookup(username);
 
     const [existing] = await sql`
-      SELECT id FROM etch_users WHERE email_hash = ${emailHash}
+      SELECT id FROM etch_users WHERE email_hash = ${usernameHash}
     `;
     if (existing) {
-      const err = new Error('An account with this email already exists.');
+      const err = new Error('This username is already taken.');
       err.status = 409;
       throw err;
     }
 
     const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
     const now = new Date().toISOString();
-    const emailEnc = encryptField(email, id);
+    const usernameEnc = encryptField(username, id);
     const nameEnc = encryptField(name, id);
     const passwordHash = hashPassword(password);
 
     await sql`
       INSERT INTO etch_users (id, email_hash, email_enc, name_enc, password_hash, created_at)
-      VALUES (${id}, ${emailHash}, ${emailEnc}, ${nameEnc}, ${passwordHash}, ${now})
+      VALUES (${id}, ${usernameHash}, ${usernameEnc}, ${nameEnc}, ${passwordHash}, ${now})
     `;
 
     await seedStarterEntries(id);
@@ -305,22 +305,22 @@ export const neonStore = {
     const stats = await getUserStats(id);
 
     return {
-      user: { id, name, email, is_guest: false, created_at: now },
+      user: { id, name, username, is_guest: false, created_at: now },
       stats,
       session,
     };
   },
 
-  async loginUser({ email, password }) {
+  async loginUser({ username, password }) {
     await ensureSchema();
     const sql = getSql();
-    const emailHash = hashEmailLookup(email);
+    const usernameHash = hashUsernameLookup(username);
 
     const [row] = await sql`
-      SELECT * FROM etch_users WHERE email_hash = ${emailHash}
+      SELECT * FROM etch_users WHERE email_hash = ${usernameHash}
     `;
     if (!row || !verifyPassword(password, row.password_hash)) {
-      const err = new Error('Invalid email or password.');
+      const err = new Error('Invalid username or password.');
       err.status = 401;
       throw err;
     }
@@ -332,7 +332,7 @@ export const neonStore = {
       user: {
         id: row.id,
         name: decryptField(row.name_enc, row.id),
-        email: decryptField(row.email_enc, row.id),
+        username: decryptField(row.email_enc, row.id),
         is_guest: false,
         created_at: toIso(row.created_at),
       },

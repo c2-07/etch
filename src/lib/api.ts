@@ -54,9 +54,9 @@ export const api = {
   },
 
   async register(payload: {
-    name: string;
-    email: string;
+    username: string;
     password: string;
+    name?: string;
   }): Promise<{ user: User; stats: UserStats }> {
     const res = await remoteRequest<{ user: User; stats: UserStats }>('/api/auth/register', {
       method: 'POST',
@@ -68,7 +68,7 @@ export const api = {
   },
 
   async login(payload: {
-    email: string;
+    username: string;
     password: string;
   }): Promise<{ user: User; stats: UserStats }> {
     const res = await remoteRequest<{ user: User; stats: UserStats }>('/api/auth/login', {

@@ -3,9 +3,9 @@ import { describe, it, expect } from 'vitest';
 import {
   decryptField,
   encryptField,
-  hashEmailLookup,
   hashPassword,
   hashSessionToken,
+  hashUsernameLookup,
   verifyPassword,
 } from '../../server/crypto.js';
 
@@ -47,11 +47,11 @@ describe('server/crypto', () => {
     });
   });
 
-  describe('hashEmailLookup', () => {
+  describe('hashUsernameLookup', () => {
     it('normalizes case and whitespace deterministically', () => {
-      const h1 = hashEmailLookup('  Alice@Example.COM ');
-      const h2 = hashEmailLookup('alice@example.com');
-      const h3 = hashEmailLookup('bob@example.com');
+      const h1 = hashUsernameLookup('  Alice_01 ');
+      const h2 = hashUsernameLookup('alice_01');
+      const h3 = hashUsernameLookup('bob_01');
 
       expect(h1).toBe(h2);
       expect(h1).toMatch(/^[0-9a-f]{64}$/);

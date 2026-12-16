@@ -81,22 +81,28 @@ export function createApp() {
   app.post(
     '/api/auth/register',
     asyncHandler(async (req, res) => {
-      const name = String(req.body?.name || '').trim();
-      const email = String(req.body?.email || '').trim().toLowerCase();
+      const rawUsername = String(req.body?.username || '').trim();
+      const username = rawUsername.toLowerCase();
+      const name = String(req.body?.name || rawUsername).trim();
       const password = String(req.body?.password || '');
 
-      if (name.length < 2) {
-        return res.status(400).json({ error: 'Please enter your name (at least 2 characters).' });
+      if (username.length < 2) {
+        return res.status(400).json({ error: 'Please enter a username (at least 2 characters).' });
       }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      if (username.length > 32) {
+        return res.status(400).json({ error: 'Username must be 32 characters or fewer.' });
+      }
+      if (!/^[a-z0-9._-]+$/.test(username)) {
+        return res.status(400).json({
+          error: 'Username can only contain letters, numbers, dots, hyphens, and underscores.',
+        });
       }
       if (password.length < 6) {
         return res.status(400).json({ error: 'Password must be at least 6 characters.' });
       }
 
       const store = await getStore();
-      const { user, stats, session } = await store.registerUser({ name, email, password });
+      const { user, stats, session } = await store.registerUser({ name, username, password });
       setSessionCookie(req, res, session.token, session.expires);
 
       res.status(201).json({ user, stats });
@@ -106,15 +112,15 @@ export function createApp() {
   app.post(
     '/api/auth/login',
     asyncHandler(async (req, res) => {
-      const email = String(req.body?.email || '').trim().toLowerCase();
+      const username = String(req.body?.username || '').trim().toLowerCase();
       const password = String(req.body?.password || '');
 
-      if (!email || !password) {
-        return res.status(400).json({ error: 'Please enter your email and password.' });
+      if (!username || !password) {
+        return res.status(400).json({ error: 'Please enter your username and password.' });
       }
 
       const store = await getStore();
-      const { user, stats, session } = await store.loginUser({ email, password });
+      const { user, stats, session } = await store.loginUser({ username, password });
       setSessionCookie(req, res, session.token, session.expires);
 
       res.json({ user, stats });

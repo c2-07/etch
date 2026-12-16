@@ -3,6 +3,7 @@ import type { Entry, Incident, User, UserStats } from '../types';
 const STORAGE_KEY = 'etch_local_db_v1';
 
 interface StoredUser extends User {
+  email?: string;
   passwordHash: string;
 }
 
@@ -80,7 +81,7 @@ function toPublicUser(u: StoredUser): User {
   return {
     id: u.id,
     name: u.name,
-    email: u.email,
+    username: u.username || u.email || u.name,
     is_guest: u.is_guest,
     created_at: u.created_at,
   };
@@ -172,27 +173,31 @@ export const localApi = {
   },
 
   async register(payload: {
-    name: string;
-    email: string;
+    username: string;
     password: string;
+    name?: string;
   }): Promise<{ user: User; stats: UserStats }> {
-    const name = payload.name.trim();
-    const email = payload.email.trim().toLowerCase();
+    const rawUsername = payload.username.trim();
+    const username = rawUsername.toLowerCase();
+    const name = (payload.name || rawUsername).trim();
     const password = payload.password;
 
-    if (name.length < 2) {
-      throw new Error('Please enter your name (at least 2 characters).');
+    if (username.length < 2) {
+      throw new Error('Please enter a username (at least 2 characters).');
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      throw new Error('Please enter a valid email address.');
+    if (username.length > 32) {
+      throw new Error('Username must be 32 characters or fewer.');
+    }
+    if (!/^[a-z0-9._-]+$/.test(username)) {
+      throw new Error('Username can only contain letters, numbers, dots, hyphens, and underscores.');
     }
     if (password.length < 6) {
       throw new Error('Password must be at least 6 characters.');
     }
 
     const store = readStore();
-    if (store.users.some((u) => u.email === email)) {
-      throw new Error('An account with this email already exists.');
+    if (store.users.some((u) => (u.username || u.email || '').toLowerCase() === username)) {
+      throw new Error('This username is already taken.');
     }
 
     const id = makeId('usr');
@@ -201,7 +206,7 @@ export const localApi = {
     const newUser: StoredUser = {
       id,
       name,
-      email,
+      username,
       is_guest: false,
       created_at: now,
       passwordHash,
@@ -216,14 +221,16 @@ export const localApi = {
   },
 
   async login(payload: {
-    email: string;
+    username: string;
     password: string;
   }): Promise<{ user: User; stats: UserStats }> {
-    const email = payload.email.trim().toLowerCase();
+    const username = payload.username.trim().toLowerCase();
     const store = readStore();
-    const found = store.users.find((u) => u.email === email);
+    const found = store.users.find(
+      (u) => (u.username || u.email || '').toLowerCase() === username
+    );
     if (!found || !(await verifySecret(payload.password, found.passwordHash))) {
-      throw new Error('Invalid email or password.');
+      throw new Error('Invalid username or password.');
     }
     store.currentUserId = found.id;
     writeStore(store);
@@ -242,7 +249,7 @@ export const localApi = {
     const newUser: StoredUser = {
       id,
       name,
-      email: `guest_${id}@local.etch`,
+      username: `guest_${id}`,
       is_guest: true,
       created_at: now,
       passwordHash: '',

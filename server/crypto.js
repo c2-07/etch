@@ -47,14 +47,16 @@ function deriveUserKey(userId) {
   );
 }
 
-export function hashEmailLookup(email) {
-  const normalized = String(email || '').trim().toLowerCase();
+export function hashUsernameLookup(username) {
+  const normalized = String(username || '').trim().toLowerCase();
   const master = resolveMasterKey();
   const indexKey = Buffer.from(
     crypto.hkdfSync('sha256', master, Buffer.alloc(0), EMAIL_HMAC_INFO, 32)
   );
   return crypto.createHmac('sha256', indexKey).update(normalized, 'utf8').digest('hex');
 }
+
+export const hashEmailLookup = hashUsernameLookup;
 
 export function encryptField(plaintext, userId) {
   const text = String(plaintext ?? '');

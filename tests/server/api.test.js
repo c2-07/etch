@@ -115,38 +115,44 @@ describe('Etch Express API', () => {
     expect(entries.data.error).toMatch(/sign in/i);
   });
 
-  it('validates registration inputs and enforces unique emails', async () => {
-    const shortName = await apiFetch('/api/auth/register', {
+  it('validates registration inputs and enforces unique usernames', async () => {
+    const shortUsername = await apiFetch('/api/auth/register', {
       method: 'POST',
-      body: { name: 'A', email: 'a@example.com', password: 'password123' },
+      body: { username: 'a', password: 'password123' },
     });
-    expect(shortName.status).toBe(400);
+    expect(shortUsername.status).toBe(400);
 
-    const badEmail = await apiFetch('/api/auth/register', {
+    const invalidChars = await apiFetch('/api/auth/register', {
       method: 'POST',
-      body: { name: 'Alice', email: 'not-an-email', password: 'password123' },
+      body: { username: 'alice with spaces', password: 'password123' },
     });
-    expect(badEmail.status).toBe(400);
+    expect(invalidChars.status).toBe(400);
+
+    const emailLike = await apiFetch('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'alice@example.com', password: 'password123' },
+    });
+    expect(emailLike.status).toBe(400);
 
     const shortPass = await apiFetch('/api/auth/register', {
       method: 'POST',
-      body: { name: 'Alice', email: 'alice@example.com', password: '123' },
+      body: { username: 'alice', password: '123' },
     });
     expect(shortPass.status).toBe(400);
 
     const ok = await apiFetch('/api/auth/register', {
       method: 'POST',
-      body: { name: 'Alice', email: 'Alice@Example.com', password: 'password123' },
+      body: { username: 'Alice_01', password: 'password123' },
     });
     expect(ok.status).toBe(201);
-    expect(ok.data.user.name).toBe('Alice');
-    expect(ok.data.user.email).toBe('alice@example.com');
+    expect(ok.data.user.name).toBe('Alice_01');
+    expect(ok.data.user.username).toBe('alice_01');
     expect(ok.data.stats).toEqual({ totalEntries: 2, pinnedCount: 2, totalIncidents: 2 });
     expect(ok.cookie).toMatch(/^etch_session=.+/);
 
     const dup = await apiFetch('/api/auth/register', {
       method: 'POST',
-      body: { name: 'Alice 2', email: 'alice@example.com', password: 'password123' },
+      body: { username: 'alice_01', password: 'password123' },
     });
     expect(dup.status).toBe(409);
   });
@@ -154,26 +160,26 @@ describe('Etch Express API', () => {
   it('supports login, session lookup, and logout lifecycle', async () => {
     const missing = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { email: '', password: '' },
+      body: { username: '', password: '' },
     });
     expect(missing.status).toBe(400);
 
     const wrong = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { email: 'alice@example.com', password: 'wrongpassword' },
+      body: { username: 'alice_01', password: 'wrongpassword' },
     });
     expect(wrong.status).toBe(401);
 
     const login = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { email: 'alice@example.com', password: 'password123' },
+      body: { username: 'ALICE_01', password: 'password123' },
     });
     expect(login.status).toBe(200);
     expect(login.cookie).toMatch(/^etch_session=.+/);
 
     const me = await apiFetch('/api/auth/me', { cookie: login.cookie });
     expect(me.status).toBe(200);
-    expect(me.data.user.email).toBe('alice@example.com');
+    expect(me.data.user.username).toBe('alice_01');
     expect(me.data.stats.totalEntries).toBe(2);
 
     const logout = await apiFetch('/api/auth/logout', {
@@ -190,11 +196,11 @@ describe('Etch Express API', () => {
   it('supports full CRUD for entries and incidents with cross-user isolation', async () => {
     const alice = await apiFetch('/api/auth/register', {
       method: 'POST',
-      body: { name: 'Elena', email: 'elena@example.com', password: 'password123' },
+      body: { username: 'elena', password: 'password123' },
     });
     const bob = await apiFetch('/api/auth/register', {
       method: 'POST',
-      body: { name: 'Marcus', email: 'marcus@example.com', password: 'password123' },
+      body: { username: 'marcus', password: 'password123' },
     });
 
     // Validation on create

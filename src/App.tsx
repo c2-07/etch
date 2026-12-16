@@ -367,7 +367,7 @@ export function App() {
               type="button"
               onClick={handleLogout}
               className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
-              title={`Sign out (${user.email})`}
+              title={`Sign out (${user.is_guest ? user.name : `@${user.username}`})`}
               aria-label="Sign out"
             >
               <LogOut className="h-4 w-4" />

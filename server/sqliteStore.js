@@ -94,10 +94,10 @@ export const sqliteStore = {
     deleteSession(token);
   },
 
-  async registerUser({ name, email, password }) {
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  async registerUser({ name, username, password }) {
+    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(username);
     if (existing) {
-      const err = new Error('An account with this email already exists.');
+      const err = new Error('This username is already taken.');
       err.status = 409;
       throw err;
     }
@@ -106,22 +106,22 @@ export const sqliteStore = {
     const now = new Date().toISOString();
     db.prepare(
       'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
-    ).run(id, name, email, hashPassword(password), now);
+    ).run(id, name, username, hashPassword(password), now);
 
     seedStarterEntriesSync(id);
     const session = createSession(id);
 
     return {
-      user: { id, name, email, is_guest: false, created_at: now },
+      user: { id, name, username, is_guest: false, created_at: now },
       stats: getUserStatsSync(id),
       session,
     };
   },
 
-  async loginUser({ email, password }) {
-    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  async loginUser({ username, password }) {
+    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(username);
     if (!row || !verifyPassword(password, row.password_hash)) {
-      const err = new Error('Invalid email or password.');
+      const err = new Error('Invalid username or password.');
       err.status = 401;
       throw err;
     }
@@ -131,7 +131,7 @@ export const sqliteStore = {
       user: {
         id: row.id,
         name: row.name,
-        email: row.email,
+        username: row.email,
         is_guest: false,
         created_at: row.created_at,
       },

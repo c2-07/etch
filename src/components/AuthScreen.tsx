@@ -142,7 +142,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [accountMode, setAccountMode] = useState<'login' | 'register'>('login');
 
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
@@ -191,8 +191,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     try {
       const data =
         accountMode === 'register'
-          ? await api.register({ name, email, password })
-          : await api.login({ email, password });
+          ? await api.register({ username, password })
+          : await api.login({ username, password });
       sound.anchorComplete();
       onAuthenticated(data.user, data.stats);
     } catch (err) {
@@ -431,33 +431,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       onSubmit={handleAccountSubmit}
                       className="space-y-2.5"
                     >
-                      <AnimatePresence initial={false}>
-                        {accountMode === 'register' && (
-                          <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.22, ease: MAC_EASE }}
-                            className="overflow-hidden"
-                          >
-                            <input
-                              type="text"
-                              required
-                              value={name}
-                              onChange={(e) => setName(e.target.value)}
-                              placeholder="Your name"
-                              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
-                            />
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-
                       <input
-                        type="email"
+                        type="text"
                         required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email"
+                        minLength={2}
+                        maxLength={32}
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="Username"
+                        aria-label="Username"
                         className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
                       />
 

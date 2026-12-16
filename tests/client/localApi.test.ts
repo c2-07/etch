@@ -30,39 +30,39 @@ describe('src/lib/localApi', () => {
     await expect(localApi.getEntries()).rejects.toThrow('Please sign in to continue.');
   });
 
-  it('validates registration and login credentials', async () => {
+  it('validates registration and login with unique usernames', async () => {
     await expect(
-      localApi.register({ name: 'A', email: 'a@b.com', password: 'password' })
+      localApi.register({ username: 'a', password: 'password' })
     ).rejects.toThrow(/at least 2 characters/i);
 
     await expect(
-      localApi.register({ name: 'Alice', email: 'bad-email', password: 'password' })
-    ).rejects.toThrow(/valid email/i);
+      localApi.register({ username: 'bad name!', password: 'password' })
+    ).rejects.toThrow(/only contain/i);
 
     await expect(
-      localApi.register({ name: 'Alice', email: 'alice@example.com', password: '123' })
+      localApi.register({ username: 'alice', password: '123' })
     ).rejects.toThrow(/at least 6 characters/i);
 
     const registered = await localApi.register({
-      name: 'Alice',
-      email: 'Alice@Example.com',
+      username: 'Alice_01',
       password: 'password123',
     });
-    expect(registered.user.email).toBe('alice@example.com');
+    expect(registered.user.username).toBe('alice_01');
+    expect(registered.user.name).toBe('Alice_01');
     expect(registered.user.is_guest).toBe(false);
 
     await expect(
-      localApi.register({ name: 'Alice', email: 'alice@example.com', password: 'password123' })
-    ).rejects.toThrow(/already exists/i);
+      localApi.register({ username: 'alice_01', password: 'password123' })
+    ).rejects.toThrow(/already taken/i);
 
     await localApi.logout();
 
     await expect(
-      localApi.login({ email: 'alice@example.com', password: 'wrong' })
-    ).rejects.toThrow(/invalid email or password/i);
+      localApi.login({ username: 'alice_01', password: 'wrong' })
+    ).rejects.toThrow(/invalid username or password/i);
 
     const loggedIn = await localApi.login({
-      email: 'ALICE@example.com',
+      username: 'ALICE_01',
       password: 'password123',
     });
     expect(loggedIn.user.id).toBe(registered.user.id);
