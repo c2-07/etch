@@ -144,6 +144,34 @@ export const sqliteStore = {
     return getUserStatsSync(userId);
   },
 
+  async updatePassword(userId, { currentPassword, newPassword, currentSessionToken }) {
+    const row = db.prepare('SELECT id, password_hash FROM users WHERE id = ?').get(userId);
+    if (!row) {
+      const err = new Error('Account not found.');
+      err.status = 404;
+      throw err;
+    }
+    if (!verifyPassword(currentPassword, row.password_hash)) {
+      const err = new Error('Current password is incorrect.');
+      err.status = 401;
+      throw err;
+    }
+
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
+      hashPassword(newPassword),
+      userId
+    );
+
+    if (currentSessionToken) {
+      db.prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?').run(
+        userId,
+        currentSessionToken
+      );
+    }
+
+    return { ok: true };
+  },
+
   async listEntries(userId) {
     const rows = db
       .prepare(

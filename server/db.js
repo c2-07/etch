@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEmailLike, resolveUniqueUsername } from './username.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dbPath = process.env.ETCH_DB_PATH || path.join(__dirname, 'data', 'etch.db');
@@ -57,6 +58,38 @@ db.exec(`
 `);
 
 // Migrate existing database tables if created with older strict NOT NULL constraints
+export function migrateEmailsToUsernames(database = db) {
+  const rows = database
+    .prepare('SELECT id, name, email FROM users ORDER BY created_at ASC, id ASC')
+    .all();
+
+  const taken = new Set();
+  for (const row of rows) {
+    const normalized = String(row.email || '').trim().toLowerCase();
+    if (!isEmailLike(normalized)) {
+      taken.add(normalized);
+    }
+  }
+
+  const updateUser = database.prepare('UPDATE users SET email = ?, name = ? WHERE id = ?');
+  let migratedCount = 0;
+
+  for (const row of rows) {
+    const normalized = String(row.email || '').trim().toLowerCase();
+    if (!isEmailLike(normalized)) continue;
+
+    const nextUsername = resolveUniqueUsername(normalized, taken);
+    const nextName =
+      String(row.name || '').trim().toLowerCase() === normalized ? nextUsername : row.name;
+
+    updateUser.run(nextUsername, nextName, row.id);
+    taken.add(nextUsername);
+    migratedCount += 1;
+  }
+
+  return migratedCount;
+}
+
 function migrateSchemaIfNeeded() {
   const entrySql = db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'entries'")
@@ -124,8 +157,13 @@ function migrateSchemaIfNeeded() {
     `);
   }
 
+  // Convert any existing email-based accounts to unique usernames
+  migrateEmailsToUsernames(db);
+
   // Ensure demo user has at least 3 pinned items for a great swipe experience
-  const demoUser = db.prepare('SELECT id FROM users WHERE email = ?').get('demo@etch.app');
+  const demoUser = db
+    .prepare("SELECT id FROM users WHERE id = 'usr_demo_001' OR email IN ('demo', 'demo@etch.app')")
+    .get();
   if (demoUser) {
     db.prepare(
       "UPDATE entries SET is_pinned = 1 WHERE user_id = ? AND id IN ('ent_demo_1', 'ent_demo_2', 'ent_demo_3', 'ent_demo_4')"
@@ -157,7 +195,9 @@ export function daysAgoISO(days) {
 }
 
 function seedDemoData() {
-  const existing = db.prepare('SELECT id FROM users WHERE email = ?').get('demo@etch.app');
+  const existing = db
+    .prepare("SELECT id FROM users WHERE id = 'usr_demo_001' OR email IN ('demo', 'demo@etch.app')")
+    .get();
   if (existing) return;
 
   const now = new Date().toISOString();
@@ -168,18 +208,18 @@ function seedDemoData() {
   const insertUser = db.prepare(
     'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
   );
-  insertUser.run(demoId, 'Aarav', 'demo@etch.app', hashPassword('etchdemo123'), now);
+  insertUser.run(demoId, 'Aarav', 'demo', hashPassword('etchdemo123'), now);
   insertUser.run(
     communityId1,
     'Maya Lin',
-    'maya@etch.app',
+    'maya',
     hashPassword(crypto.randomBytes(16).toString('hex')),
     now
   );
   insertUser.run(
     communityId2,
     'Daniel K.',
-    'daniel@etch.app',
+    'daniel',
     hashPassword(crypto.randomBytes(16).toString('hex')),
     now
   );

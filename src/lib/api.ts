@@ -96,6 +96,14 @@ export const api = {
     return { ok: true };
   },
 
+  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
+    activeMode === 'local'
+      ? localApi.changePassword(payload)
+      : remoteRequest<{ ok: boolean }>('/api/auth/password', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+
   getEntries: () =>
     activeMode === 'local'
       ? localApi.getEntries()

@@ -69,6 +69,7 @@ describe('Etch Website UI (App)', () => {
     // 2. Lands on Pinned Deck with 2 starter pinned cards
     expect(await screen.findByText('Pinned Deck')).toBeInTheDocument();
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reset password/i })).not.toBeInTheDocument();
 
     // 3. Switch to My Vault
     await user.click(screen.getByRole('button', { name: /my vault/i }));
@@ -153,5 +154,73 @@ describe('Etch Website UI (App)', () => {
 
     // Entry is restored
     expect(await screen.findByText('Be good at what you do.')).toBeInTheDocument();
+  });
+
+  it('lets signed-in users reset their password', async () => {
+    const user = userEvent.setup();
+    let passwordPayload: unknown = null;
+
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/auth/me')) {
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'usr_ness',
+              name: 'nesscar',
+              username: 'nesscar',
+              is_guest: false,
+              created_at: '2026-01-01T00:00:00.000Z',
+            },
+            stats: { totalEntries: 0, pinnedCount: 0, totalIncidents: 0 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (String(url).endsWith('/api/entries')) {
+        return new Response(
+          JSON.stringify({
+            entries: [],
+            stats: { totalEntries: 0, pinnedCount: 0, totalIncidents: 0 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (String(url).endsWith('/api/auth/password')) {
+        passwordPayload = JSON.parse(String(init?.body || '{}'));
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(<App />);
+
+    const resetBtn = await screen.findByRole('button', { name: /reset password/i });
+    await user.click(resetBtn);
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByText('@nesscar')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Current password'), 'oldpass123');
+    await user.type(screen.getByLabelText('New password'), 'newStrongPass!');
+    await user.type(screen.getByLabelText('Confirm new password'), 'differentPass!');
+    await user.click(screen.getByRole('button', { name: /update password/i }));
+
+    expect(await screen.findByText(/do not match/i)).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('Confirm new password'));
+    await user.type(screen.getByLabelText('Confirm new password'), 'newStrongPass!');
+    await user.click(screen.getByRole('button', { name: /update password/i }));
+
+    expect(await screen.findByText('Password updated.')).toBeInTheDocument();
+    expect(passwordPayload).toEqual({
+      currentPassword: 'oldpass123',
+      newPassword: 'newStrongPass!',
+    });
   });
 });

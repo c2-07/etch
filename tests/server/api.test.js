@@ -314,4 +314,130 @@ describe('Etch Express API', () => {
     expect(listed.status).toBe(200);
     expect(listed.data.entries.some((e) => e.id === entryId)).toBe(false);
   });
+
+  it('migrates email-based users to usernames while keeping active sessions valid', async () => {
+    const { db, hashPassword, migrateEmailsToUsernames } = await import('../../server/db.js');
+    const { createSession } = await import('../../server/auth.js');
+
+    const now = new Date().toISOString();
+    const earlier = new Date(Date.now() - 10_000).toISOString();
+
+    db.prepare(
+      'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run('usr_legacy_1', 'nesscar@gmail.com', 'nesscar@gmail.com', hashPassword('oldpass123'), earlier);
+
+    db.prepare(
+      'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run('usr_legacy_2', 'Ness Two', 'nesscar@yahoo.com', hashPassword('oldpass456'), now);
+
+    db.prepare(
+      'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run('usr_guest_legacy', 'Guest', 'guest_abc@local.etch', hashPassword('noop123'), now);
+
+    const session = createSession('usr_legacy_1');
+    const cookie = `etch_session=${session.token}`;
+
+    const migrated = migrateEmailsToUsernames(db);
+    expect(migrated).toBe(2);
+
+    // Already signed-in session still resolves with converted username and name
+    const me = await apiFetch('/api/auth/me', { cookie });
+    expect(me.status).toBe(200);
+    expect(me.data.user.username).toBe('nesscar');
+    expect(me.data.user.name).toBe('nesscar');
+
+    // Second user with colliding prefix gets _2 and keeps real display name
+    const second = db.prepare('SELECT email, name FROM users WHERE id = ?').get('usr_legacy_2');
+    expect(second.email).toBe('nesscar_2');
+    expect(second.name).toBe('Ness Two');
+
+    // Guest @local.etch row stays untouched
+    const guest = db.prepare('SELECT email FROM users WHERE id = ?').get('usr_guest_legacy');
+    expect(guest.email).toBe('guest_abc@local.etch');
+
+    // Login works with converted username
+    const login = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'nesscar', password: 'oldpass123' },
+    });
+    expect(login.status).toBe(200);
+    expect(login.data.user.username).toBe('nesscar');
+  });
+
+  it('allows an authenticated user to reset their password and revokes other sessions', async () => {
+    const unauth = await apiFetch('/api/auth/password', {
+      method: 'POST',
+      body: { currentPassword: 'old', newPassword: 'newpassword123' },
+    });
+    expect(unauth.status).toBe(401);
+
+    await apiFetch('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'pwreset_user', password: 'initialPassword' },
+    });
+
+    const sessionA = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'pwreset_user', password: 'initialPassword' },
+    });
+    const sessionB = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'pwreset_user', password: 'initialPassword' },
+    });
+
+    const missingCurrent = await apiFetch('/api/auth/password', {
+      method: 'POST',
+      cookie: sessionA.cookie,
+      body: { currentPassword: '', newPassword: 'newPassword123' },
+    });
+    expect(missingCurrent.status).toBe(400);
+
+    const shortNew = await apiFetch('/api/auth/password', {
+      method: 'POST',
+      cookie: sessionA.cookie,
+      body: { currentPassword: 'initialPassword', newPassword: '123' },
+    });
+    expect(shortNew.status).toBe(400);
+
+    const samePass = await apiFetch('/api/auth/password', {
+      method: 'POST',
+      cookie: sessionA.cookie,
+      body: { currentPassword: 'initialPassword', newPassword: 'initialPassword' },
+    });
+    expect(samePass.status).toBe(400);
+
+    const wrongCurrent = await apiFetch('/api/auth/password', {
+      method: 'POST',
+      cookie: sessionA.cookie,
+      body: { currentPassword: 'wrongPassword', newPassword: 'newPassword123' },
+    });
+    expect(wrongCurrent.status).toBe(401);
+
+    const ok = await apiFetch('/api/auth/password', {
+      method: 'POST',
+      cookie: sessionA.cookie,
+      body: { currentPassword: 'initialPassword', newPassword: 'newPassword123' },
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.data).toEqual({ ok: true });
+
+    // Current session stays valid; other session is revoked
+    const meA = await apiFetch('/api/auth/me', { cookie: sessionA.cookie });
+    expect(meA.data.user?.username).toBe('pwreset_user');
+    const meB = await apiFetch('/api/auth/me', { cookie: sessionB.cookie });
+    expect(meB.data.user).toBeNull();
+
+    // Old password no longer works; new password works
+    const oldLogin = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'pwreset_user', password: 'initialPassword' },
+    });
+    expect(oldLogin.status).toBe(401);
+
+    const newLogin = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { username: 'pwreset_user', password: 'newPassword123' },
+    });
+    expect(newLogin.status).toBe(200);
+  });
 });

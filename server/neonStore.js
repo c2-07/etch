@@ -8,6 +8,7 @@ import {
   hashUsernameLookup,
   verifyPassword,
 } from './crypto.js';
+import { MAX_USERNAME_LENGTH, isEmailLike, resolveUniqueUsername } from './username.js';
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
 
@@ -27,6 +28,79 @@ function getSql() {
     sqlClient = neon(url);
   }
   return sqlClient;
+}
+
+async function migrateEmailsToUsernames(sql) {
+  const rows = await sql`
+    SELECT id, email_hash, email_enc, name_enc
+    FROM etch_users
+    ORDER BY created_at ASC, id ASC
+  `;
+  if (!rows.length) return;
+
+  const decoded = [];
+  const takenHashes = new Set();
+  const takenUsernames = new Set();
+
+  for (const row of rows) {
+    let identifier;
+    let name;
+    try {
+      identifier = decryptField(row.email_enc, row.id);
+      name = decryptField(row.name_enc, row.id);
+    } catch (err) {
+      console.error(`[Etch Migration] Could not decrypt user ${row.id}:`, err);
+      takenHashes.add(row.email_hash);
+      continue;
+    }
+
+    const normalized = String(identifier || '').trim().toLowerCase();
+    decoded.push({ row, identifier: normalized, name });
+
+    if (!isEmailLike(normalized)) {
+      takenUsernames.add(normalized);
+      takenHashes.add(row.email_hash);
+    }
+  }
+
+  for (const item of decoded) {
+    if (!isEmailLike(item.identifier)) continue;
+
+    let nextUsername = resolveUniqueUsername(item.identifier, takenUsernames);
+    let nextHash = hashUsernameLookup(nextUsername);
+
+    let suffixIdx = 2;
+    const base = nextUsername;
+    while (takenHashes.has(nextHash)) {
+      const suffix = `_${suffixIdx}`;
+      nextUsername = `${base.slice(0, MAX_USERNAME_LENGTH - suffix.length)}${suffix}`;
+      nextHash = hashUsernameLookup(nextUsername);
+      suffixIdx += 1;
+    }
+
+    const nextEmailEnc = encryptField(nextUsername, item.row.id);
+    const shouldUpdateName =
+      String(item.name || '').trim().toLowerCase() === item.identifier;
+    const nextNameEnc = shouldUpdateName
+      ? encryptField(nextUsername, item.row.id)
+      : item.row.name_enc;
+
+    try {
+      await sql`
+        UPDATE etch_users
+        SET email_hash = ${nextHash}, email_enc = ${nextEmailEnc}, name_enc = ${nextNameEnc}
+        WHERE id = ${item.row.id} AND email_hash = ${item.row.email_hash}
+      `;
+      takenUsernames.add(nextUsername);
+      takenHashes.add(nextHash);
+    } catch (err) {
+      if (err?.code === '23505') {
+        console.warn(`[Etch Migration] Concurrent username migration conflict for ${item.row.id}`);
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 async function ensureSchema() {
@@ -75,6 +149,7 @@ async function ensureSchema() {
       await sql`CREATE INDEX IF NOT EXISTS idx_etch_sessions_user ON etch_sessions(user_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_etch_entries_user ON etch_entries(user_id, is_pinned DESC, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_etch_incidents_entry ON etch_incidents(entry_id)`;
+      await migrateEmailsToUsernames(sql);
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;
@@ -342,6 +417,40 @@ export const neonStore = {
   },
 
   getUserStats,
+
+  async updatePassword(userId, { currentPassword, newPassword, currentSessionToken }) {
+    await ensureSchema();
+    const sql = getSql();
+
+    const [row] = await sql`
+      SELECT id, password_hash FROM etch_users WHERE id = ${userId}
+    `;
+    if (!row) {
+      const err = new Error('Account not found.');
+      err.status = 404;
+      throw err;
+    }
+    if (!verifyPassword(currentPassword, row.password_hash)) {
+      const err = new Error('Current password is incorrect.');
+      err.status = 401;
+      throw err;
+    }
+
+    const nextHash = hashPassword(newPassword);
+    await sql`
+      UPDATE etch_users SET password_hash = ${nextHash} WHERE id = ${userId}
+    `;
+
+    if (currentSessionToken) {
+      const currentTokenHash = hashSessionToken(currentSessionToken);
+      await sql`
+        DELETE FROM etch_sessions
+        WHERE user_id = ${userId} AND token_hash <> ${currentTokenHash}
+      `;
+    }
+
+    return { ok: true };
+  },
 
   async listEntries(userId) {
     await ensureSchema();

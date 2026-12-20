@@ -52,16 +52,95 @@ async function verifySecret(secret: string, stored: string): Promise<boolean> {
   return computed === stored;
 }
 
+const MAX_USERNAME_LENGTH = 32;
+
+function isEmailLike(value: string): boolean {
+  const s = value.trim().toLowerCase();
+  return s.includes('@') && !s.endsWith('@local.etch');
+}
+
+function emailToUsername(raw: string): string {
+  const normalized = raw.trim().toLowerCase();
+  const atIdx = normalized.indexOf('@');
+  const local = atIdx >= 0 ? normalized.slice(0, atIdx) : normalized;
+
+  let cleaned = local
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, MAX_USERNAME_LENGTH);
+
+  if (cleaned.length === 0) {
+    cleaned = 'user';
+  } else if (cleaned.length < 2) {
+    cleaned = `${cleaned}_1`;
+  }
+  return cleaned;
+}
+
+function resolveUniqueUsername(raw: string, taken: Set<string>): string {
+  const base = emailToUsername(raw);
+  if (!taken.has(base)) return base;
+
+  let n = 2;
+  while (true) {
+    const suffix = `_${n}`;
+    const candidate = `${base.slice(0, MAX_USERNAME_LENGTH - suffix.length)}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+    n += 1;
+  }
+}
+
+function migrateLocalUsers(users: StoredUser[]): { users: StoredUser[]; changed: boolean } {
+  const taken = new Set<string>();
+  for (const u of users) {
+    const raw = (u.username || u.email || '').trim().toLowerCase();
+    if (raw && !isEmailLike(raw)) {
+      taken.add(raw);
+    }
+  }
+
+  let changed = false;
+  const nextUsers = users.map((u) => {
+    const raw = (u.username || u.email || '').trim().toLowerCase();
+    if (!isEmailLike(raw)) {
+      if (u.email !== undefined) {
+        changed = true;
+        const { email: _ignored, ...rest } = u;
+        return rest;
+      }
+      return u;
+    }
+
+    changed = true;
+    const nextUsername = resolveUniqueUsername(raw, taken);
+    taken.add(nextUsername);
+    const nextName = u.name.trim().toLowerCase() === raw ? nextUsername : u.name;
+    const { email: _ignored, ...rest } = u;
+    return {
+      ...rest,
+      username: nextUsername,
+      name: nextName,
+    };
+  });
+
+  return { users: nextUsers, changed };
+}
+
 function readStore(): LocalStore {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return memoryStore;
     const parsed = JSON.parse(raw) as Partial<LocalStore>;
+    const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
+    const migrated = migrateLocalUsers(rawUsers);
     memoryStore = {
-      users: Array.isArray(parsed.users) ? parsed.users : [],
+      users: migrated.users,
       currentUserId: typeof parsed.currentUserId === 'string' ? parsed.currentUserId : null,
       entries: Array.isArray(parsed.entries) ? parsed.entries : [],
     };
+    if (migrated.changed) {
+      writeStore(memoryStore);
+    }
     return memoryStore;
   } catch {
     return memoryStore;
@@ -270,6 +349,37 @@ export const localApi = {
   async logout(): Promise<{ ok: boolean }> {
     const store = readStore();
     store.currentUserId = null;
+    writeStore(store);
+    return { ok: true };
+  },
+
+  async changePassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ ok: boolean }> {
+    const currentPassword = payload.currentPassword || '';
+    const newPassword = payload.newPassword || '';
+
+    if (!currentPassword) {
+      throw new Error('Please enter your current password.');
+    }
+    if (newPassword.length < 6) {
+      throw new Error('New password must be at least 6 characters.');
+    }
+    if (newPassword === currentPassword) {
+      throw new Error('New password must be different from your current password.');
+    }
+
+    const store = readStore();
+    const user = requireCurrentUser(store);
+    if (user.is_guest) {
+      throw new Error('Guest sessions do not have a password.');
+    }
+    if (!(await verifySecret(currentPassword, user.passwordHash))) {
+      throw new Error('Current password is incorrect.');
+    }
+
+    user.passwordHash = await hashSecret(newPassword, makeId('salt'));
     writeStore(store);
     return { ok: true };
   },

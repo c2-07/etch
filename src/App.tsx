@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  KeyRound,
   Layers,
   LogOut,
   Moon,
@@ -18,6 +19,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { PinnedSwipeDeck } from './components/PinnedSwipeDeck';
 import { EntryCard } from './components/EntryCard';
 import { ComposerModal } from './components/ComposerModal';
+import { ResetPasswordModal } from './components/ResetPasswordModal';
 import { SignatureFooter } from './components/SignatureFooter';
 import { QuillMark } from './components/QuillMark';
 import { GitHubLink } from './components/GitHubLink';
@@ -42,6 +44,7 @@ export function App() {
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [showVaultGuide, setShowVaultGuide] = useState(false);
 
   useEffect(() => {
@@ -178,6 +181,7 @@ export function App() {
     setUser(null);
     setEntries([]);
     setStats(null);
+    setPasswordModalOpen(false);
   };
 
   const handleSaveEntry = async (payload: {
@@ -362,6 +366,21 @@ export function App() {
             >
               {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
+
+            {!user.is_guest && (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.tick(560);
+                  setPasswordModalOpen(true);
+                }}
+                className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                title={`Reset password (@${user.username})`}
+                aria-label="Reset password"
+              >
+                <KeyRound className="h-4 w-4" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -582,6 +601,16 @@ export function App() {
         onClose={() => setComposerOpen(false)}
         onSave={handleSaveEntry}
       />
+
+      {/* Reset Password Modal (for signed-in accounts) */}
+      {!user.is_guest && (
+        <ResetPasswordModal
+          open={passwordModalOpen}
+          username={user.username}
+          onClose={() => setPasswordModalOpen(false)}
+          onSuccess={() => showToast('Password updated.')}
+        />
+      )}
 
       {/* Toast Notification positioned cleanly above floating dock */}
       <AnimatePresence>

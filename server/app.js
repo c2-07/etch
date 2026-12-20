@@ -137,6 +137,35 @@ export function createApp() {
     })
   );
 
+  app.post(
+    '/api/auth/password',
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const currentPassword = String(req.body?.currentPassword || '');
+      const newPassword = String(req.body?.newPassword || '');
+
+      if (!currentPassword) {
+        return res.status(400).json({ error: 'Please enter your current password.' });
+      }
+      if (newPassword.length < 6) {
+        return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+      }
+      if (newPassword === currentPassword) {
+        return res
+          .status(400)
+          .json({ error: 'New password must be different from your current password.' });
+      }
+
+      await req.store.updatePassword(req.user.id, {
+        currentPassword,
+        newPassword,
+        currentSessionToken: req.sessionToken,
+      });
+
+      res.json({ ok: true });
+    })
+  );
+
   // ---------- ENTRIES ROUTES ----------
 
   app.get(

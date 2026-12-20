@@ -122,4 +122,61 @@ describe('src/lib/localApi', () => {
     expect(deleted.ok).toBe(true);
     expect(deleted.stats).toEqual({ totalEntries: 2, pinnedCount: 2, totalIncidents: 2 });
   });
+
+  it('migrates legacy email users in localStorage to usernames and supports password reset', async () => {
+    localStorage.setItem(
+      'etch_local_db_v1',
+      JSON.stringify({
+        users: [
+          {
+            id: 'usr_1',
+            name: 'nesscar@gmail.com',
+            username: 'nesscar@gmail.com',
+            email: 'nesscar@gmail.com',
+            is_guest: false,
+            created_at: '2026-01-01T00:00:00.000Z',
+            passwordHash: '',
+          },
+          {
+            id: 'usr_2',
+            name: 'Ness Two',
+            username: 'nesscar@yahoo.com',
+            is_guest: false,
+            created_at: '2026-01-02T00:00:00.000Z',
+            passwordHash: '',
+          },
+        ],
+        currentUserId: 'usr_1',
+        entries: [],
+      })
+    );
+
+    const me = await localApi.me();
+    expect(me.user?.username).toBe('nesscar');
+    expect(me.user?.name).toBe('nesscar');
+
+    const stored = JSON.parse(localStorage.getItem('etch_local_db_v1') || '{}');
+    expect(stored.users[0].username).toBe('nesscar');
+    expect(stored.users[0].email).toBeUndefined();
+    expect(stored.users[1].username).toBe('nesscar_2');
+    expect(stored.users[1].name).toBe('Ness Two');
+
+    // Password reset for a normal local account
+    await localApi.register({ username: 'bob', password: 'oldPassword' });
+    await expect(
+      localApi.changePassword({ currentPassword: 'wrong', newPassword: 'newPassword' })
+    ).rejects.toThrow(/incorrect/i);
+
+    await localApi.changePassword({
+      currentPassword: 'oldPassword',
+      newPassword: 'newPassword',
+    });
+    await localApi.logout();
+
+    await expect(
+      localApi.login({ username: 'bob', password: 'oldPassword' })
+    ).rejects.toThrow(/invalid username or password/i);
+    const relogin = await localApi.login({ username: 'bob', password: 'newPassword' });
+    expect(relogin.user.username).toBe('bob');
+  });
 });
