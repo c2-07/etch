@@ -1,7 +1,7 @@
 // @vitest-environment node
 import http from 'node:http';
 import { Duplex, Readable } from 'node:stream';
-import { beforeAll, describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, it, expect } from 'vitest';
 
 // Use an isolated in-memory SQLite database before loading server modules
 process.env.ETCH_DB_PATH = ':memory:';
@@ -9,6 +9,9 @@ delete process.env.DATABASE_URL;
 delete process.env.POSTGRES_URL;
 
 let app;
+let db;
+let setMailSender;
+const sentEmails = [];
 
 function extractCookie(setCookieHeader) {
   const list = Array.isArray(setCookieHeader)
@@ -89,9 +92,70 @@ function apiFetch(path, { method = 'GET', body, cookie } = {}) {
   });
 }
 
+function getLatestOtp(email, purpose) {
+  const normalized = email.trim().toLowerCase();
+  for (let i = sentEmails.length - 1; i >= 0; i -= 1) {
+    const msg = sentEmails[i];
+    if (msg.to === normalized && msg.purpose === purpose) {
+      return msg.code;
+    }
+  }
+  return null;
+}
+
+async function createAccount(email, password, name) {
+  const reqRes = await apiFetch('/api/auth/otp/request', {
+    method: 'POST',
+    body: { email, purpose: 'signup' },
+  });
+  expect(reqRes.status).toBe(200);
+
+  const code = getLatestOtp(email, 'signup');
+  expect(code).toMatch(/^\d{6}$/);
+
+  const verifyRes = await apiFetch('/api/auth/otp/verify', {
+    method: 'POST',
+    body: { email, code, purpose: 'signup' },
+  });
+  expect(verifyRes.status).toBe(200);
+  expect(verifyRes.data.needsPassword).toBe(true);
+
+  const setRes = await apiFetch('/api/auth/password/set', {
+    method: 'POST',
+    cookie: verifyRes.cookie,
+    body: name ? { password, name } : { password },
+  });
+  expect(setRes.status).toBe(200);
+
+  return {
+    cookie: verifyRes.cookie,
+    user: setRes.data.user,
+    stats: setRes.data.stats,
+  };
+}
+
 beforeAll(async () => {
+  const mailer = await import('../../server/mailer.js');
+  setMailSender = mailer.setMailSender;
+  setMailSender((msg) => {
+    sentEmails.push(msg);
+  });
+
+  const dbMod = await import('../../server/db.js');
+  db = dbMod.db;
+
   const { createApp } = await import('../../server/app.js');
   app = createApp();
+});
+
+beforeEach(() => {
+  sentEmails.length = 0;
+});
+
+afterAll(() => {
+  if (setMailSender) {
+    setMailSender(null);
+  }
 });
 
 describe('Etch Express API', () => {
@@ -113,73 +177,173 @@ describe('Etch Express API', () => {
     const entries = await apiFetch('/api/entries');
     expect(entries.status).toBe(401);
     expect(entries.data.error).toMatch(/sign in/i);
+
+    const setPw = await apiFetch('/api/auth/password/set', {
+      method: 'POST',
+      body: { password: 'password123' },
+    });
+    expect(setPw.status).toBe(401);
   });
 
-  it('validates registration inputs and enforces unique usernames', async () => {
-    const shortUsername = await apiFetch('/api/auth/register', {
+  it('validates OTP inputs, enforces cooldown and lockout, and completes first-time signup flow', async () => {
+    // Request validation
+    const badEmail = await apiFetch('/api/auth/otp/request', {
       method: 'POST',
-      body: { username: 'a', password: 'password123' },
+      body: { email: 'not-an-email', purpose: 'signup' },
     });
-    expect(shortUsername.status).toBe(400);
+    expect(badEmail.status).toBe(400);
 
-    const invalidChars = await apiFetch('/api/auth/register', {
+    const badPurpose = await apiFetch('/api/auth/otp/request', {
       method: 'POST',
-      body: { username: 'alice with spaces', password: 'password123' },
+      body: { email: 'test@example.com', purpose: 'invalid' },
     });
-    expect(invalidChars.status).toBe(400);
+    expect(badPurpose.status).toBe(400);
 
-    const emailLike = await apiFetch('/api/auth/register', {
+    // Verify validation
+    const badCode = await apiFetch('/api/auth/otp/verify', {
       method: 'POST',
-      body: { username: 'alice@example.com', password: 'password123' },
+      body: { email: 'test@example.com', code: '12ab', purpose: 'signup' },
     });
-    expect(emailLike.status).toBe(400);
+    expect(badCode.status).toBe(400);
 
-    const shortPass = await apiFetch('/api/auth/register', {
+    // Lockout flow: 5 wrong attempts lock the OTP even for the real code
+    const lockReq = await apiFetch('/api/auth/otp/request', {
       method: 'POST',
-      body: { username: 'alice', password: '123' },
+      body: { email: 'lockout@example.com', purpose: 'signup' },
+    });
+    expect(lockReq.status).toBe(200);
+    const lockCode = getLatestOtp('lockout@example.com', 'signup');
+    const wrongCode = lockCode === '000000' ? '999999' : '000000';
+
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const wrongRes = await apiFetch('/api/auth/otp/verify', {
+        method: 'POST',
+        body: { email: 'lockout@example.com', code: wrongCode, purpose: 'signup' },
+      });
+      expect(wrongRes.status).toBe(400);
+      expect(wrongRes.data.error).toMatch(new RegExp(`${5 - attempt} attempt`));
+    }
+
+    const fifthWrong = await apiFetch('/api/auth/otp/verify', {
+      method: 'POST',
+      body: { email: 'lockout@example.com', code: wrongCode, purpose: 'signup' },
+    });
+    expect(fifthWrong.status).toBe(429);
+
+    const afterLockout = await apiFetch('/api/auth/otp/verify', {
+      method: 'POST',
+      body: { email: 'lockout@example.com', code: lockCode, purpose: 'signup' },
+    });
+    expect(afterLockout.status).toBe(429);
+
+    // Happy-path signup OTP request
+    const okReq = await apiFetch('/api/auth/otp/request', {
+      method: 'POST',
+      body: { email: 'Alice@Example.com', purpose: 'signup' },
+    });
+    expect(okReq.status).toBe(200);
+    expect(okReq.data).toEqual({ ok: true, expiresInSeconds: 600 });
+
+    const code = getLatestOtp('alice@example.com', 'signup');
+    expect(code).toMatch(/^\d{6}$/);
+
+    // Immediate duplicate request hits 30s cooldown
+    const cooldown = await apiFetch('/api/auth/otp/request', {
+      method: 'POST',
+      body: { email: 'alice@example.com', purpose: 'signup' },
+    });
+    expect(cooldown.status).toBe(429);
+
+    // Verify creates user with has_password: false and sets session cookie
+    const verified = await apiFetch('/api/auth/otp/verify', {
+      method: 'POST',
+      body: { email: 'ALICE@EXAMPLE.COM', code, purpose: 'signup' },
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.data.needsPassword).toBe(true);
+    expect(verified.data.user.email).toBe('alice@example.com');
+    expect(verified.data.user.has_password).toBe(false);
+    expect(verified.data.stats).toEqual({ totalEntries: 2, pinnedCount: 2, totalIncidents: 2 });
+    expect(verified.cookie).toMatch(/^etch_session=.+/);
+
+    // Reusing consumed OTP fails
+    const reusedOtp = await apiFetch('/api/auth/otp/verify', {
+      method: 'POST',
+      body: { email: 'alice@example.com', code, purpose: 'signup' },
+    });
+    expect(reusedOtp.status).toBe(400);
+
+    // Login before setting password returns 409 PASSWORD_NOT_SET
+    const noPassLogin = await apiFetch('/api/auth/login', {
+      method: 'POST',
+      body: { email: 'alice@example.com', password: 'password123' },
+    });
+    expect(noPassLogin.status).toBe(409);
+    expect(noPassLogin.data.code).toBe('PASSWORD_NOT_SET');
+
+    // Rejects short password
+    const shortPass = await apiFetch('/api/auth/password/set', {
+      method: 'POST',
+      cookie: verified.cookie,
+      body: { password: '123' },
     });
     expect(shortPass.status).toBe(400);
 
-    const ok = await apiFetch('/api/auth/register', {
+    // Sets initial password and optional display name
+    const setPass = await apiFetch('/api/auth/password/set', {
       method: 'POST',
-      body: { username: 'Alice_01', password: 'password123' },
+      cookie: verified.cookie,
+      body: { password: 'password123', name: 'Alice' },
     });
-    expect(ok.status).toBe(201);
-    expect(ok.data.user.name).toBe('Alice_01');
-    expect(ok.data.user.username).toBe('alice_01');
-    expect(ok.data.stats).toEqual({ totalEntries: 2, pinnedCount: 2, totalIncidents: 2 });
-    expect(ok.cookie).toMatch(/^etch_session=.+/);
+    expect(setPass.status).toBe(200);
+    expect(setPass.data.user.has_password).toBe(true);
+    expect(setPass.data.user.name).toBe('Alice');
+    expect(setPass.data.user.email).toBe('alice@example.com');
 
-    const dup = await apiFetch('/api/auth/register', {
+    // Cannot call /api/auth/password/set a second time
+    const secondSet = await apiFetch('/api/auth/password/set', {
       method: 'POST',
-      body: { username: 'alice_01', password: 'password123' },
+      cookie: verified.cookie,
+      body: { password: 'anotherPassword123' },
     });
-    expect(dup.status).toBe(409);
+    expect(secondSet.status).toBe(400);
+
+    // Backdate OTP row past 30s cooldown to test duplicate signup conflict (409)
+    db.prepare('UPDATE otps SET created_at = ? WHERE email = ?').run(
+      '2020-01-01T00:00:00.000Z',
+      'alice@example.com'
+    );
+    const dupSignup = await apiFetch('/api/auth/otp/request', {
+      method: 'POST',
+      body: { email: 'alice@example.com', purpose: 'signup' },
+    });
+    expect(dupSignup.status).toBe(409);
   });
 
   it('supports login, session lookup, and logout lifecycle', async () => {
     const missing = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { username: '', password: '' },
+      body: { email: '', password: '' },
     });
     expect(missing.status).toBe(400);
 
     const wrong = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { username: 'alice_01', password: 'wrongpassword' },
+      body: { email: 'alice@example.com', password: 'wrongpassword' },
     });
     expect(wrong.status).toBe(401);
 
     const login = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { username: 'ALICE_01', password: 'password123' },
+      body: { email: 'ALICE@EXAMPLE.COM', password: 'password123' },
     });
     expect(login.status).toBe(200);
     expect(login.cookie).toMatch(/^etch_session=.+/);
 
     const me = await apiFetch('/api/auth/me', { cookie: login.cookie });
     expect(me.status).toBe(200);
-    expect(me.data.user.username).toBe('alice_01');
+    expect(me.data.user.email).toBe('alice@example.com');
+    expect(me.data.user.has_password).toBe(true);
     expect(me.data.stats.totalEntries).toBe(2);
 
     const logout = await apiFetch('/api/auth/logout', {
@@ -194,14 +358,8 @@ describe('Etch Express API', () => {
   });
 
   it('supports full CRUD for entries and incidents with cross-user isolation', async () => {
-    const alice = await apiFetch('/api/auth/register', {
-      method: 'POST',
-      body: { username: 'elena', password: 'password123' },
-    });
-    const bob = await apiFetch('/api/auth/register', {
-      method: 'POST',
-      body: { username: 'marcus', password: 'password123' },
-    });
+    const alice = await createAccount('elena@example.com', 'password123', 'Elena');
+    const bob = await createAccount('marcus@example.com', 'password123', 'Marcus');
 
     // Validation on create
     const badEntry = await apiFetch('/api/entries', {
@@ -315,128 +473,101 @@ describe('Etch Express API', () => {
     expect(listed.data.entries.some((e) => e.id === entryId)).toBe(false);
   });
 
-  it('migrates email-based users to usernames while keeping active sessions valid', async () => {
-    const { db, hashPassword, migrateEmailsToUsernames } = await import('../../server/db.js');
-    const { createSession } = await import('../../server/auth.js');
-
-    const now = new Date().toISOString();
-    const earlier = new Date(Date.now() - 10_000).toISOString();
-
-    db.prepare(
-      'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
-    ).run('usr_legacy_1', 'nesscar@gmail.com', 'nesscar@gmail.com', hashPassword('oldpass123'), earlier);
-
-    db.prepare(
-      'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
-    ).run('usr_legacy_2', 'Ness Two', 'nesscar@yahoo.com', hashPassword('oldpass456'), now);
-
-    db.prepare(
-      'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
-    ).run('usr_guest_legacy', 'Guest', 'guest_abc@local.etch', hashPassword('noop123'), now);
-
-    const session = createSession('usr_legacy_1');
-    const cookie = `etch_session=${session.token}`;
-
-    const migrated = migrateEmailsToUsernames(db);
-    expect(migrated).toBe(2);
-
-    // Already signed-in session still resolves with converted username and name
-    const me = await apiFetch('/api/auth/me', { cookie });
-    expect(me.status).toBe(200);
-    expect(me.data.user.username).toBe('nesscar');
-    expect(me.data.user.name).toBe('nesscar');
-
-    // Second user with colliding prefix gets _2 and keeps real display name
-    const second = db.prepare('SELECT email, name FROM users WHERE id = ?').get('usr_legacy_2');
-    expect(second.email).toBe('nesscar_2');
-    expect(second.name).toBe('Ness Two');
-
-    // Guest @local.etch row stays untouched
-    const guest = db.prepare('SELECT email FROM users WHERE id = ?').get('usr_guest_legacy');
-    expect(guest.email).toBe('guest_abc@local.etch');
-
-    // Login works with converted username
-    const login = await apiFetch('/api/auth/login', {
+  it('supports OTP-based password reset with anti-enumeration and revokes old sessions', async () => {
+    // Anti-enumeration on unknown email: returns 200 and sends no email
+    const unknownReset = await apiFetch('/api/auth/otp/request', {
       method: 'POST',
-      body: { username: 'nesscar', password: 'oldpass123' },
+      body: { email: 'unknown@example.com', purpose: 'reset' },
     });
-    expect(login.status).toBe(200);
-    expect(login.data.user.username).toBe('nesscar');
-  });
+    expect(unknownReset.status).toBe(200);
+    expect(unknownReset.data).toEqual({ ok: true, expiresInSeconds: 600 });
+    expect(sentEmails).toHaveLength(0);
 
-  it('allows an authenticated user to reset their password and revokes other sessions', async () => {
-    const unauth = await apiFetch('/api/auth/password', {
-      method: 'POST',
-      body: { currentPassword: 'old', newPassword: 'newpassword123' },
-    });
-    expect(unauth.status).toBe(401);
-
-    await apiFetch('/api/auth/register', {
-      method: 'POST',
-      body: { username: 'pwreset_user', password: 'initialPassword' },
-    });
+    await createAccount('pwreset@example.com', 'initialPassword', 'Reset User');
 
     const sessionA = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { username: 'pwreset_user', password: 'initialPassword' },
+      body: { email: 'pwreset@example.com', password: 'initialPassword' },
     });
     const sessionB = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { username: 'pwreset_user', password: 'initialPassword' },
+      body: { email: 'pwreset@example.com', password: 'initialPassword' },
     });
+    expect(sessionA.status).toBe(200);
+    expect(sessionB.status).toBe(200);
 
-    const missingCurrent = await apiFetch('/api/auth/password', {
+    const reqRes = await apiFetch('/api/auth/otp/request', {
       method: 'POST',
-      cookie: sessionA.cookie,
-      body: { currentPassword: '', newPassword: 'newPassword123' },
+      body: { email: 'pwreset@example.com', purpose: 'reset' },
     });
-    expect(missingCurrent.status).toBe(400);
+    expect(reqRes.status).toBe(200);
 
-    const shortNew = await apiFetch('/api/auth/password', {
+    const resetCode = getLatestOtp('pwreset@example.com', 'reset');
+    expect(resetCode).toMatch(/^\d{6}$/);
+
+    const verifyRes = await apiFetch('/api/auth/otp/verify', {
       method: 'POST',
-      cookie: sessionA.cookie,
-      body: { currentPassword: 'initialPassword', newPassword: '123' },
+      body: { email: 'pwreset@example.com', code: resetCode, purpose: 'reset' },
+    });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.data.ok).toBe(true);
+    expect(typeof verifyRes.data.resetToken).toBe('string');
+    const { resetToken } = verifyRes.data;
+
+    // Validation checks on /api/auth/password/reset
+    const missingToken = await apiFetch('/api/auth/password/reset', {
+      method: 'POST',
+      body: { email: 'pwreset@example.com', resetToken: '', newPassword: 'newPassword123' },
+    });
+    expect(missingToken.status).toBe(400);
+
+    const shortNew = await apiFetch('/api/auth/password/reset', {
+      method: 'POST',
+      body: { email: 'pwreset@example.com', resetToken, newPassword: '123' },
     });
     expect(shortNew.status).toBe(400);
 
-    const samePass = await apiFetch('/api/auth/password', {
+    const wrongEmail = await apiFetch('/api/auth/password/reset', {
       method: 'POST',
-      cookie: sessionA.cookie,
-      body: { currentPassword: 'initialPassword', newPassword: 'initialPassword' },
+      body: { email: 'other@example.com', resetToken, newPassword: 'newPassword123' },
     });
-    expect(samePass.status).toBe(400);
+    expect(wrongEmail.status).toBe(400);
 
-    const wrongCurrent = await apiFetch('/api/auth/password', {
+    // Valid reset updates password, revokes previous sessions, sets fresh cookie
+    const ok = await apiFetch('/api/auth/password/reset', {
       method: 'POST',
-      cookie: sessionA.cookie,
-      body: { currentPassword: 'wrongPassword', newPassword: 'newPassword123' },
-    });
-    expect(wrongCurrent.status).toBe(401);
-
-    const ok = await apiFetch('/api/auth/password', {
-      method: 'POST',
-      cookie: sessionA.cookie,
-      body: { currentPassword: 'initialPassword', newPassword: 'newPassword123' },
+      body: { email: 'pwreset@example.com', resetToken, newPassword: 'newPassword123' },
     });
     expect(ok.status).toBe(200);
-    expect(ok.data).toEqual({ ok: true });
+    expect(ok.data.user.email).toBe('pwreset@example.com');
+    expect(ok.data.stats).toEqual({ totalEntries: 2, pinnedCount: 2, totalIncidents: 2 });
+    expect(ok.cookie).toMatch(/^etch_session=.+/);
 
-    // Current session stays valid; other session is revoked
+    // Reusing resetToken fails
+    const reusedToken = await apiFetch('/api/auth/password/reset', {
+      method: 'POST',
+      body: { email: 'pwreset@example.com', resetToken, newPassword: 'anotherPassword123' },
+    });
+    expect(reusedToken.status).toBe(400);
+
+    // Both old sessions are revoked; fresh session is valid
     const meA = await apiFetch('/api/auth/me', { cookie: sessionA.cookie });
-    expect(meA.data.user?.username).toBe('pwreset_user');
+    expect(meA.data.user).toBeNull();
     const meB = await apiFetch('/api/auth/me', { cookie: sessionB.cookie });
     expect(meB.data.user).toBeNull();
+    const meFresh = await apiFetch('/api/auth/me', { cookie: ok.cookie });
+    expect(meFresh.data.user?.email).toBe('pwreset@example.com');
 
-    // Old password no longer works; new password works
+    // Old password rejected; new password accepted
     const oldLogin = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { username: 'pwreset_user', password: 'initialPassword' },
+      body: { email: 'pwreset@example.com', password: 'initialPassword' },
     });
     expect(oldLogin.status).toBe(401);
 
     const newLogin = await apiFetch('/api/auth/login', {
       method: 'POST',
-      body: { username: 'pwreset_user', password: 'newPassword123' },
+      body: { email: 'pwreset@example.com', password: 'newPassword123' },
     });
     expect(newLogin.status).toBe(200);
   });

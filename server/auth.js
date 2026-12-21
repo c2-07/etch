@@ -25,7 +25,7 @@ export function getUserFromSession(token) {
   if (!token) return null;
   const row = db
     .prepare(
-      `SELECT u.id, u.name, u.email, u.created_at, s.expires_at
+      `SELECT u.id, u.name, u.email, u.password_hash, u.created_at, s.expires_at
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token = ?`
@@ -41,7 +41,8 @@ export function getUserFromSession(token) {
   return {
     id: row.id,
     name: row.name,
-    username: row.email,
+    email: row.email,
+    has_password: Boolean(row.password_hash),
     is_guest: row.email.endsWith('@local.etch'),
     created_at: row.created_at,
   };

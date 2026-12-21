@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 const ENC_PREFIX = 'enc:v1:';
 const HKDF_INFO = Buffer.from('etch-user-data-v1', 'utf8');
 const EMAIL_HMAC_INFO = Buffer.from('etch-email-index-v1', 'utf8');
+const OTP_HMAC_INFO = Buffer.from('etch-otp-hash-v1', 'utf8');
 
 let cachedMasterKey = null;
 
@@ -116,4 +117,34 @@ export function verifyPassword(password, stored) {
 
 export function hashSessionToken(token) {
   return crypto.createHash('sha256').update(String(token), 'utf8').digest('hex');
+}
+
+export function normalizeEmail(email) {
+  return String(email || '').trim().toLowerCase();
+}
+
+export function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(email));
+}
+
+export function generateOtpCode() {
+  return String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+}
+
+export function hashOtpCode(email, purpose, code) {
+  const master = resolveMasterKey();
+  const otpKey = Buffer.from(
+    crypto.hkdfSync('sha256', master, Buffer.alloc(0), OTP_HMAC_INFO, 32)
+  );
+  const payload = `${normalizeEmail(email)}:${String(purpose || '')}:${String(code || '').trim()}`;
+  return crypto.createHmac('sha256', otpKey).update(payload, 'utf8').digest('hex');
+}
+
+export function verifyOtpCode(email, purpose, code, storedHash) {
+  if (!storedHash || typeof storedHash !== 'string') return false;
+  const computed = hashOtpCode(email, purpose, code);
+  const a = Buffer.from(computed, 'hex');
+  const b = Buffer.from(storedHash, 'hex');
+  if (a.length === 0 || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }

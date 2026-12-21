@@ -1,6 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { getStore, hasNeonDatabase } from './store.js';
+import { isValidEmail, normalizeEmail } from './crypto.js';
 
 export const SESSION_COOKIE = 'etch_session';
 
@@ -79,48 +80,69 @@ export function createApp() {
   );
 
   app.post(
-    '/api/auth/register',
+    '/api/auth/otp/request',
     asyncHandler(async (req, res) => {
-      const rawUsername = String(req.body?.username || '').trim();
-      const username = rawUsername.toLowerCase();
-      const name = String(req.body?.name || rawUsername).trim();
-      const password = String(req.body?.password || '');
+      const email = normalizeEmail(req.body?.email);
+      const purpose = String(req.body?.purpose || '').trim().toLowerCase();
 
-      if (username.length < 2) {
-        return res.status(400).json({ error: 'Please enter a username (at least 2 characters).' });
+      if (!isValidEmail(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
       }
-      if (username.length > 32) {
-        return res.status(400).json({ error: 'Username must be 32 characters or fewer.' });
-      }
-      if (!/^[a-z0-9._-]+$/.test(username)) {
-        return res.status(400).json({
-          error: 'Username can only contain letters, numbers, dots, hyphens, and underscores.',
-        });
-      }
-      if (password.length < 6) {
-        return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      if (purpose !== 'signup' && purpose !== 'reset') {
+        return res.status(400).json({ error: 'Invalid verification request.' });
       }
 
       const store = await getStore();
-      const { user, stats, session } = await store.registerUser({ name, username, password });
-      setSessionCookie(req, res, session.token, session.expires);
+      const result = await store.requestOtp({ email, purpose });
+      res.json(result);
+    })
+  );
 
-      res.status(201).json({ user, stats });
+  app.post(
+    '/api/auth/otp/verify',
+    asyncHandler(async (req, res) => {
+      const email = normalizeEmail(req.body?.email);
+      const code = String(req.body?.code || '').trim();
+      const purpose = String(req.body?.purpose || '').trim().toLowerCase();
+
+      if (!isValidEmail(email)) {
+        return res.status(400).json({ error: 'Please enter a valid email address.' });
+      }
+      if (!/^\d{6}$/.test(code)) {
+        return res.status(400).json({ error: 'Please enter the 6-digit verification code.' });
+      }
+      if (purpose !== 'signup' && purpose !== 'reset') {
+        return res.status(400).json({ error: 'Invalid verification request.' });
+      }
+
+      const store = await getStore();
+      const result = await store.verifyOtp({ email, code, purpose });
+
+      if (purpose === 'signup') {
+        setSessionCookie(req, res, result.session.token, result.session.expires);
+        return res.json({
+          user: result.user,
+          stats: result.stats,
+          needsPassword: result.needsPassword,
+        });
+      }
+
+      res.json({ ok: true, resetToken: result.resetToken });
     })
   );
 
   app.post(
     '/api/auth/login',
     asyncHandler(async (req, res) => {
-      const username = String(req.body?.username || '').trim().toLowerCase();
+      const email = normalizeEmail(req.body?.email);
       const password = String(req.body?.password || '');
 
-      if (!username || !password) {
-        return res.status(400).json({ error: 'Please enter your username and password.' });
+      if (!isValidEmail(email) || !password) {
+        return res.status(400).json({ error: 'Please enter your email and password.' });
       }
 
       const store = await getStore();
-      const { user, stats, session } = await store.loginUser({ username, password });
+      const { user, stats, session } = await store.loginUser({ email, password });
       setSessionCookie(req, res, session.token, session.expires);
 
       res.json({ user, stats });
@@ -138,31 +160,46 @@ export function createApp() {
   );
 
   app.post(
-    '/api/auth/password',
+    '/api/auth/password/set',
     requireAuth,
     asyncHandler(async (req, res) => {
-      const currentPassword = String(req.body?.currentPassword || '');
+      const password = String(req.body?.password || '');
+      const name = req.body?.name !== undefined ? String(req.body.name).trim() : undefined;
+
+      if (password.length < 6) {
+        return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      }
+
+      const result = await req.store.setInitialPassword(req.user.id, { password, name });
+      res.json(result);
+    })
+  );
+
+  app.post(
+    '/api/auth/password/reset',
+    asyncHandler(async (req, res) => {
+      const email = normalizeEmail(req.body?.email);
+      const resetToken = String(req.body?.resetToken || '').trim();
       const newPassword = String(req.body?.newPassword || '');
 
-      if (!currentPassword) {
-        return res.status(400).json({ error: 'Please enter your current password.' });
+      if (!isValidEmail(email) || !resetToken) {
+        return res.status(400).json({
+          error: 'Please verify your email with a 6-digit code first.',
+        });
       }
       if (newPassword.length < 6) {
         return res.status(400).json({ error: 'New password must be at least 6 characters.' });
       }
-      if (newPassword === currentPassword) {
-        return res
-          .status(400)
-          .json({ error: 'New password must be different from your current password.' });
-      }
 
-      await req.store.updatePassword(req.user.id, {
-        currentPassword,
+      const store = await getStore();
+      const { user, stats, session } = await store.resetPasswordWithToken({
+        email,
+        resetToken,
         newPassword,
-        currentSessionToken: req.sessionToken,
       });
+      setSessionCookie(req, res, session.token, session.expires);
 
-      res.json({ ok: true });
+      res.json({ user, stats });
     })
   );
 
@@ -257,9 +294,13 @@ export function createApp() {
     if (status >= 500) {
       console.error('[Etch API Error]', err);
     }
-    res.status(status).json({
+    const payload = {
       error: status < 500 ? err.message : 'Something went wrong. Please try again.',
-    });
+    };
+    if (status < 500 && err?.code) {
+      payload.code = err.code;
+    }
+    res.status(status).json(payload);
   });
 
   return app;

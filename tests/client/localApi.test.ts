@@ -30,39 +30,45 @@ describe('src/lib/localApi', () => {
     await expect(localApi.getEntries()).rejects.toThrow('Please sign in to continue.');
   });
 
-  it('validates registration and login with unique usernames', async () => {
+  it('validates registration and login with unique emails', async () => {
     await expect(
-      localApi.register({ username: 'a', password: 'password' })
+      localApi.register({ name: 'A', email: 'alice@example.com', password: 'password' })
     ).rejects.toThrow(/at least 2 characters/i);
 
     await expect(
-      localApi.register({ username: 'bad name!', password: 'password' })
-    ).rejects.toThrow(/only contain/i);
+      localApi.register({ name: 'Alice', email: 'not-an-email', password: 'password' })
+    ).rejects.toThrow(/valid email address/i);
 
     await expect(
-      localApi.register({ username: 'alice', password: '123' })
+      localApi.register({ name: 'Alice', email: 'alice@example.com', password: '123' })
     ).rejects.toThrow(/at least 6 characters/i);
 
     const registered = await localApi.register({
-      username: 'Alice_01',
+      name: 'Alice',
+      email: 'Alice@Example.com',
       password: 'password123',
     });
-    expect(registered.user.username).toBe('alice_01');
-    expect(registered.user.name).toBe('Alice_01');
+    expect(registered.user.email).toBe('alice@example.com');
+    expect(registered.user.name).toBe('Alice');
+    expect(registered.user.has_password).toBe(true);
     expect(registered.user.is_guest).toBe(false);
 
     await expect(
-      localApi.register({ username: 'alice_01', password: 'password123' })
-    ).rejects.toThrow(/already taken/i);
+      localApi.register({
+        name: 'Alice Two',
+        email: 'alice@example.com',
+        password: 'password123',
+      })
+    ).rejects.toThrow(/already exists/i);
 
     await localApi.logout();
 
     await expect(
-      localApi.login({ username: 'alice_01', password: 'wrong' })
-    ).rejects.toThrow(/invalid username or password/i);
+      localApi.login({ email: 'alice@example.com', password: 'wrong' })
+    ).rejects.toThrow(/invalid email or password/i);
 
     const loggedIn = await localApi.login({
-      username: 'ALICE_01',
+      email: 'ALICE@EXAMPLE.COM',
       password: 'password123',
     });
     expect(loggedIn.user.id).toBe(registered.user.id);
@@ -123,46 +129,13 @@ describe('src/lib/localApi', () => {
     expect(deleted.stats).toEqual({ totalEntries: 2, pinnedCount: 2, totalIncidents: 2 });
   });
 
-  it('migrates legacy email users in localStorage to usernames and supports password reset', async () => {
-    localStorage.setItem(
-      'etch_local_db_v1',
-      JSON.stringify({
-        users: [
-          {
-            id: 'usr_1',
-            name: 'nesscar@gmail.com',
-            username: 'nesscar@gmail.com',
-            email: 'nesscar@gmail.com',
-            is_guest: false,
-            created_at: '2026-01-01T00:00:00.000Z',
-            passwordHash: '',
-          },
-          {
-            id: 'usr_2',
-            name: 'Ness Two',
-            username: 'nesscar@yahoo.com',
-            is_guest: false,
-            created_at: '2026-01-02T00:00:00.000Z',
-            passwordHash: '',
-          },
-        ],
-        currentUserId: 'usr_1',
-        entries: [],
-      })
-    );
+  it('supports changing password for a local email account', async () => {
+    await localApi.register({
+      name: 'Bob',
+      email: 'bob@example.com',
+      password: 'oldPassword',
+    });
 
-    const me = await localApi.me();
-    expect(me.user?.username).toBe('nesscar');
-    expect(me.user?.name).toBe('nesscar');
-
-    const stored = JSON.parse(localStorage.getItem('etch_local_db_v1') || '{}');
-    expect(stored.users[0].username).toBe('nesscar');
-    expect(stored.users[0].email).toBeUndefined();
-    expect(stored.users[1].username).toBe('nesscar_2');
-    expect(stored.users[1].name).toBe('Ness Two');
-
-    // Password reset for a normal local account
-    await localApi.register({ username: 'bob', password: 'oldPassword' });
     await expect(
       localApi.changePassword({ currentPassword: 'wrong', newPassword: 'newPassword' })
     ).rejects.toThrow(/incorrect/i);
@@ -174,9 +147,12 @@ describe('src/lib/localApi', () => {
     await localApi.logout();
 
     await expect(
-      localApi.login({ username: 'bob', password: 'oldPassword' })
-    ).rejects.toThrow(/invalid username or password/i);
-    const relogin = await localApi.login({ username: 'bob', password: 'newPassword' });
-    expect(relogin.user.username).toBe('bob');
+      localApi.login({ email: 'bob@example.com', password: 'oldPassword' })
+    ).rejects.toThrow(/invalid email or password/i);
+    const relogin = await localApi.login({
+      email: 'bob@example.com',
+      password: 'newPassword',
+    });
+    expect(relogin.user.email).toBe('bob@example.com');
   });
 });

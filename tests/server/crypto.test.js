@@ -3,9 +3,15 @@ import { describe, it, expect } from 'vitest';
 import {
   decryptField,
   encryptField,
+  generateOtpCode,
+  hashEmailLookup,
+  hashOtpCode,
   hashPassword,
   hashSessionToken,
   hashUsernameLookup,
+  isValidEmail,
+  normalizeEmail,
+  verifyOtpCode,
   verifyPassword,
 } from '../../server/crypto.js';
 
@@ -47,15 +53,72 @@ describe('server/crypto', () => {
     });
   });
 
-  describe('hashUsernameLookup', () => {
-    it('normalizes case and whitespace deterministically', () => {
-      const h1 = hashUsernameLookup('  Alice_01 ');
-      const h2 = hashUsernameLookup('alice_01');
-      const h3 = hashUsernameLookup('bob_01');
+  describe('hashEmailLookup', () => {
+    it('normalizes case and whitespace deterministically and aliases hashUsernameLookup', () => {
+      const h1 = hashEmailLookup('  Alice@Example.com ');
+      const h2 = hashEmailLookup('alice@example.com');
+      const h3 = hashEmailLookup('bob@example.com');
+
+      expect(h1).toBe(h2);
+      expect(h1).toBe(hashUsernameLookup('Alice@Example.com'));
+      expect(h1).toMatch(/^[0-9a-f]{64}$/);
+      expect(h1).not.toBe(h3);
+    });
+  });
+
+  describe('normalizeEmail & isValidEmail', () => {
+    it('trims and lowercases emails', () => {
+      expect(normalizeEmail('  Alice@Example.COM  ')).toBe('alice@example.com');
+      expect(normalizeEmail('')).toBe('');
+    });
+
+    it('validates email format', () => {
+      expect(isValidEmail('alice@example.com')).toBe(true);
+      expect(isValidEmail('  ALICE+tag@sub.example.co ')).toBe(true);
+
+      expect(isValidEmail('')).toBe(false);
+      expect(isValidEmail('alice')).toBe(false);
+      expect(isValidEmail('alice@')).toBe(false);
+      expect(isValidEmail('alice@domain')).toBe(false);
+      expect(isValidEmail('alice smith@example.com')).toBe(false);
+      expect(isValidEmail('@example.com')).toBe(false);
+    });
+  });
+
+  describe('generateOtpCode', () => {
+    it('produces zero-padded 6-digit numeric codes with randomness', () => {
+      const codes = new Set();
+      for (let i = 0; i < 40; i += 1) {
+        const code = generateOtpCode();
+        expect(code).toMatch(/^\d{6}$/);
+        codes.add(code);
+      }
+      expect(codes.size).toBeGreaterThan(30);
+    });
+  });
+
+  describe('hashOtpCode & verifyOtpCode', () => {
+    it('hashes deterministically scoped by normalized email and purpose', () => {
+      const h1 = hashOtpCode('  Alice@Example.COM ', 'signup', '123456');
+      const h2 = hashOtpCode('alice@example.com', 'signup', '123456');
+      const hReset = hashOtpCode('alice@example.com', 'reset', '123456');
+      const hBob = hashOtpCode('bob@example.com', 'signup', '123456');
 
       expect(h1).toBe(h2);
       expect(h1).toMatch(/^[0-9a-f]{64}$/);
-      expect(h1).not.toBe(h3);
+      expect(h1).not.toBe(hReset);
+      expect(h1).not.toBe(hBob);
+    });
+
+    it('verifies matching codes and rejects mismatches or malformed hashes', () => {
+      const hash = hashOtpCode('alice@example.com', 'signup', '042918');
+
+      expect(verifyOtpCode('ALICE@example.com', 'signup', '042918', hash)).toBe(true);
+      expect(verifyOtpCode('alice@example.com', 'signup', '042919', hash)).toBe(false);
+      expect(verifyOtpCode('alice@example.com', 'reset', '042918', hash)).toBe(false);
+      expect(verifyOtpCode('bob@example.com', 'signup', '042918', hash)).toBe(false);
+      expect(verifyOtpCode('alice@example.com', 'signup', '042918', '')).toBe(false);
+      expect(verifyOtpCode('alice@example.com', 'signup', '042918', 'not-hex')).toBe(false);
     });
   });
 

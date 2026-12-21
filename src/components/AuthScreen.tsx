@@ -4,18 +4,21 @@ import {
   ArrowLeft,
   ArrowRight,
   Clock,
+  KeyRound,
   Lock,
+  Mail,
   Moon,
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { api } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { sound } from '../lib/sound';
 import { MAC_EASE, MAC_SHEET, MAC_SPRING_CONTROL } from '../lib/motion';
 import type { User, UserStats } from '../types';
 import { QuillMark } from './QuillMark';
 import { GitHubLink } from './GitHubLink';
 import { AutoFitQuote, FannedCardDeck, type DeckItem } from './FannedCardDeck';
+import { OtpCodeInput } from './OtpCodeInput';
 
 interface AuthScreenProps {
   onAuthenticated: (user: User, stats: UserStats) => void;
@@ -139,11 +142,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   onToggleTheme,
 }) => {
   const [view, setView] = useState<'guest' | 'account'>('guest');
-  const [accountMode, setAccountMode] = useState<'login' | 'register'>('login');
+  const [accountMode, setAccountMode] = useState<'login' | 'signup' | 'reset'>('login');
+  const [signupStep, setSignupStep] = useState<'email' | 'otp' | 'password'>('email');
+  const [resetStep, setResetStep] = useState<'email' | 'otp' | 'password'>('email');
 
   const [name, setName] = useState('');
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [info, setInfo] = useState('');
+  const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState('');
   const [shakeKey, setShakeKey] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -155,6 +166,34 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }, 2600);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const id = window.setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(id);
+  }, [cooldown]);
+
+  const resetAccountFlow = (
+    nextMode?: 'login' | 'signup' | 'reset',
+    opts?: { keepEmail?: boolean; info?: string }
+  ) => {
+    setPassword('');
+    setConfirmPassword('');
+    setDisplayName('');
+    setOtpCode('');
+    setResetToken('');
+    setError('');
+    setCooldown(0);
+    setSignupStep('email');
+    setResetStep('email');
+    setInfo(opts?.info ?? '');
+    if (!opts?.keepEmail) {
+      setEmail('');
+    }
+    if (nextMode) {
+      setAccountMode(nextMode);
+    }
+  };
 
   const passwordStrength =
     password.length === 0 ? 0 : password.length < 6 ? 1 : password.length < 10 ? 2 : 3;
@@ -184,19 +223,150 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  const handleAccountSubmit = async (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfo('');
     setLoading(true);
     try {
-      const data =
-        accountMode === 'register'
-          ? await api.register({ username, password })
-          : await api.login({ username, password });
+      const data = await api.login({ email, password });
       sound.anchorComplete();
       onAuthenticated(data.user, data.stats);
     } catch (err) {
-      triggerError(err instanceof Error ? err.message : 'Authentication failed.');
+      if (err instanceof ApiError && err.code === 'PASSWORD_NOT_SET') {
+        sound.tick(420);
+        resetAccountFlow('signup', {
+          keepEmail: true,
+          info: 'This email has not set a password yet. Send a 6-digit code to finish setup.',
+        });
+      } else {
+        triggerError(err instanceof Error ? err.message : 'Authentication failed.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRequestOtp = async (purpose: 'signup' | 'reset', e?: React.FormEvent) => {
+    e?.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await api.requestOtp({ email, purpose });
+      sound.tick(620);
+      if (purpose === 'signup') {
+        setSignupStep('otp');
+        setInfo('');
+      } else {
+        setResetStep('otp');
+      }
+      setOtpCode('');
+      setCooldown(30);
+    } catch (err) {
+      triggerError(err instanceof Error ? err.message : 'Could not send verification code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifySignupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(otpCode)) {
+      triggerError('Please enter the 6-digit verification code.');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.verifySignupOtp({ email, code: otpCode });
+      if (res.needsPassword) {
+        sound.tick(680);
+        setSignupStep('password');
+        setPassword('');
+        setConfirmPassword('');
+        setError('');
+      } else {
+        sound.anchorComplete();
+        onAuthenticated(res.user, res.stats);
+      }
+    } catch (err) {
+      triggerError(err instanceof Error ? err.message : 'Invalid verification code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSetInitialPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password.length < 6) {
+      triggerError('Password must be at least 6 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      triggerError('Passwords do not match.');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.setInitialPassword({
+        password,
+        name: displayName.trim() || undefined,
+      });
+      sound.anchorComplete();
+      onAuthenticated(res.user, res.stats);
+    } catch (err) {
+      triggerError(err instanceof Error ? err.message : 'Could not save password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyResetOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(otpCode)) {
+      triggerError('Please enter the 6-digit verification code.');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.verifyResetOtp({ email, code: otpCode });
+      sound.tick(680);
+      setResetToken(res.resetToken);
+      setResetStep('password');
+      setPassword('');
+      setConfirmPassword('');
+      setError('');
+    } catch (err) {
+      triggerError(err instanceof Error ? err.message : 'Invalid verification code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password.length < 6) {
+      triggerError('Password must be at least 6 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      triggerError('Passwords do not match.');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      const res = await api.resetPassword({
+        email,
+        resetToken,
+        newPassword: password,
+      });
+      sound.anchorComplete();
+      onAuthenticated(res.user, res.stats);
+    } catch (err) {
+      triggerError(err instanceof Error ? err.message : 'Could not update password.');
     } finally {
       setLoading(false);
     }
@@ -362,6 +532,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         onClick={() => {
                           sound.tick(520);
                           setError('');
+                          setInfo('');
                           setView('account');
                         }}
                         className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
@@ -380,133 +551,528 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     className="space-y-3"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          sound.tick(480);
-                          setError('');
-                          setView('guest');
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                      >
-                        <ArrowLeft className="h-3 w-3" /> Back
-                      </button>
+                      {accountMode === 'reset' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.tick(480);
+                              resetAccountFlow('login', { keepEmail: true });
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                          >
+                            <ArrowLeft className="h-3 w-3" /> Back to Sign In
+                          </button>
 
-                      <div className="relative inline-flex p-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
-                        {(['login', 'register'] as const).map((tab) => {
-                          const active = accountMode === tab;
-                          return (
-                            <button
-                              key={tab}
-                              type="button"
-                              onClick={() => {
-                                sound.tick(520);
-                                setAccountMode(tab);
-                                setError('');
-                              }}
-                              className={`relative z-10 isolate px-3 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer ${
-                                active
-                                  ? 'text-[var(--text-primary)]'
-                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                              }`}
-                            >
-                              {active && (
-                                <motion.div
-                                  layoutId="auth-tab-pill"
-                                  transition={MAC_SPRING_CONTROL}
-                                  className="absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] -z-10"
-                                />
-                              )}
-                              {tab === 'login' ? 'Sign In' : 'Sign Up'}
-                            </button>
-                          );
-                        })}
-                      </div>
+                          <span className="font-mono-meta text-[11px] uppercase tracking-widest text-[var(--text-muted)]">
+                            Reset password
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.tick(480);
+                              setError('');
+                              setInfo('');
+                              setView('guest');
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                          >
+                            <ArrowLeft className="h-3 w-3" /> Back
+                          </button>
+
+                          <div className="relative inline-flex p-0.5 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
+                            {(['login', 'signup'] as const).map((tab) => {
+                              const active = accountMode === tab;
+                              return (
+                                <button
+                                  key={tab}
+                                  type="button"
+                                  onClick={() => {
+                                    sound.tick(520);
+                                    resetAccountFlow(tab, { keepEmail: true });
+                                  }}
+                                  className={`relative z-10 isolate px-3 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer ${
+                                    active
+                                      ? 'text-[var(--text-primary)]'
+                                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  {active && (
+                                    <motion.div
+                                      layoutId="auth-tab-pill"
+                                      transition={MAC_SPRING_CONTROL}
+                                      className="absolute inset-0 rounded-full bg-[var(--bg-surface)] border border-[var(--border-hairline)] -z-10"
+                                    />
+                                  )}
+                                  {tab === 'login' ? 'Sign In' : 'Sign Up'}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
                     </div>
 
-                    <motion.form
-                      key={shakeKey}
-                      animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
-                      transition={{ duration: 0.34 }}
-                      onSubmit={handleAccountSubmit}
-                      className="space-y-2.5"
-                    >
-                      <input
-                        type="text"
-                        required
-                        minLength={2}
-                        maxLength={32}
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Username"
-                        aria-label="Username"
-                        className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
-                      />
+                    {accountMode === 'login' && (
+                      <motion.form
+                        key={`login-${shakeKey}`}
+                        animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                        transition={{ duration: 0.34 }}
+                        onSubmit={handleLoginSubmit}
+                        className="space-y-2.5"
+                      >
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="Email"
+                          aria-label="Email"
+                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                        />
 
-                      <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="password"
+                            required
+                            autoComplete="current-password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="Password"
+                            aria-label="Password"
+                            className="flex-1 min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                          />
+
+                          <motion.button
+                            whileTap={{ scale: 0.97 }}
+                            disabled={loading}
+                            type="submit"
+                            className="shrink-0 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>{loading ? '…' : 'Sign In'}</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </motion.button>
+                        </div>
+
+                        <div className="flex items-center justify-between px-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.tick(520);
+                              resetAccountFlow('reset', { keepEmail: true });
+                            }}
+                            className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                          >
+                            Forgot password?
+                          </button>
+                        </div>
+
+                        {error && (
+                          <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
+                            {error}
+                          </div>
+                        )}
+                      </motion.form>
+                    )}
+
+                    {accountMode === 'signup' && signupStep === 'email' && (
+                      <motion.form
+                        key={`signup-email-${shakeKey}`}
+                        animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                        transition={{ duration: 0.34 }}
+                        onSubmit={(e) => handleRequestOtp('signup', e)}
+                        className="space-y-2.5"
+                      >
+                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed px-0.5">
+                          First time? We’ll email a 6-digit code to verify your address.
+                        </p>
+
+                        {info && (
+                          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+                            {info}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="email"
+                            required
+                            autoComplete="email"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="Email"
+                            aria-label="Email"
+                            className="flex-1 min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                          />
+
+                          <motion.button
+                            whileTap={{ scale: 0.97 }}
+                            disabled={loading}
+                            type="submit"
+                            className="shrink-0 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Mail className="h-3.5 w-3.5" />
+                            <span>{loading ? 'Sending…' : 'Send code'}</span>
+                          </motion.button>
+                        </div>
+
+                        {error && (
+                          <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
+                            {error}
+                          </div>
+                        )}
+                      </motion.form>
+                    )}
+
+                    {accountMode === 'signup' && signupStep === 'otp' && (
+                      <motion.form
+                        key={`signup-otp-${shakeKey}`}
+                        animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                        transition={{ duration: 0.34 }}
+                        onSubmit={handleVerifySignupOtp}
+                        className="space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2 px-0.5">
+                          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed min-w-0">
+                            Enter the 6-digit code sent to{' '}
+                            <span className="font-mono-meta text-[var(--text-primary)] break-all">
+                              {email}
+                            </span>
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.tick(480);
+                              setOtpCode('');
+                              setError('');
+                              setSignupStep('email');
+                            }}
+                            className="shrink-0 text-[11px] text-[var(--accent-warm)] hover:opacity-80 transition-opacity cursor-pointer"
+                          >
+                            Change
+                          </button>
+                        </div>
+
+                        <OtpCodeInput value={otpCode} onChange={setOtpCode} disabled={loading} />
+
+                        <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
+                          <span>Code expires in 10 minutes</span>
+                          <button
+                            type="button"
+                            disabled={cooldown > 0 || loading}
+                            onClick={() => void handleRequestOtp('signup')}
+                            className="hover:text-[var(--text-primary)] disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                          </button>
+                        </div>
+
+                        {error && (
+                          <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
+                            {error}
+                          </div>
+                        )}
+
+                        <motion.button
+                          whileTap={{ scale: 0.98 }}
+                          disabled={loading || otpCode.length !== 6}
+                          type="submit"
+                          className="w-full rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <span>{loading ? 'Verifying…' : 'Verify code'}</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </motion.button>
+                      </motion.form>
+                    )}
+
+                    {accountMode === 'signup' && signupStep === 'password' && (
+                      <motion.form
+                        key={`signup-password-${shakeKey}`}
+                        animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                        transition={{ duration: 0.34 }}
+                        onSubmit={handleSetInitialPassword}
+                        className="space-y-2.5"
+                      >
+                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed px-0.5">
+                          Email verified. Choose a password to finish creating your account.
+                        </p>
+
+                        <input
+                          type="text"
+                          autoComplete="name"
+                          value={displayName}
+                          onChange={(e) => setDisplayName(e.target.value)}
+                          placeholder="Display name (optional)"
+                          aria-label="Display name (optional)"
+                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                        />
+
                         <input
                           type="password"
                           required
                           minLength={6}
+                          autoFocus
+                          autoComplete="new-password"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          placeholder={accountMode === 'register' ? 'Password (6+ chars)' : 'Password'}
-                          className="flex-1 min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                          placeholder="New password (6+ chars)"
+                          aria-label="New password"
+                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
                         />
 
+                        {password.length > 0 && (
+                          <div className="flex items-center gap-1.5 pt-0.5 px-0.5">
+                            {[1, 2, 3].map((lvl) => (
+                              <div
+                                key={lvl}
+                                className={`h-1 flex-1 rounded-full transition-colors ${
+                                  passwordStrength >= lvl
+                                    ? passwordStrength === 1
+                                      ? 'bg-rose-500'
+                                      : passwordStrength === 2
+                                        ? 'bg-amber-500'
+                                        : 'bg-emerald-500'
+                                    : 'bg-[var(--border-hairline)]'
+                                }`}
+                              />
+                            ))}
+                            <span className="text-[10px] font-mono-meta text-[var(--text-muted)] ml-1">
+                              {passwordStrength === 1
+                                ? 'Short'
+                                : passwordStrength === 2
+                                  ? 'Good'
+                                  : 'Strong'}
+                            </span>
+                          </div>
+                        )}
+
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Confirm password"
+                          aria-label="Confirm password"
+                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                        />
+
+                        {error && (
+                          <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
+                            {error}
+                          </div>
+                        )}
+
                         <motion.button
-                          whileTap={{ scale: 0.97 }}
+                          whileTap={{ scale: 0.98 }}
                           disabled={loading}
                           type="submit"
-                          className="shrink-0 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 inline-flex items-center gap-1 cursor-pointer"
+                          className="w-full rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <span>
-                            {loading
-                              ? '…'
-                              : accountMode === 'login'
-                                ? 'Sign In'
-                                : 'Create'}
-                          </span>
+                          <KeyRound className="h-3.5 w-3.5" />
+                          <span>{loading ? 'Saving…' : 'Finish setup'}</span>
+                        </motion.button>
+                      </motion.form>
+                    )}
+
+                    {accountMode === 'reset' && resetStep === 'email' && (
+                      <motion.form
+                        key={`reset-email-${shakeKey}`}
+                        animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                        transition={{ duration: 0.34 }}
+                        onSubmit={(e) => handleRequestOtp('reset', e)}
+                        className="space-y-2.5"
+                      >
+                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed px-0.5">
+                          Enter your email and we’ll send a 6-digit code to reset your password.
+                        </p>
+
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="email"
+                            required
+                            autoComplete="email"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="Email"
+                            aria-label="Email"
+                            className="flex-1 min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                          />
+
+                          <motion.button
+                            whileTap={{ scale: 0.97 }}
+                            disabled={loading}
+                            type="submit"
+                            className="shrink-0 rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Mail className="h-3.5 w-3.5" />
+                            <span>{loading ? 'Sending…' : 'Send code'}</span>
+                          </motion.button>
+                        </div>
+
+                        {error && (
+                          <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
+                            {error}
+                          </div>
+                        )}
+                      </motion.form>
+                    )}
+
+                    {accountMode === 'reset' && resetStep === 'otp' && (
+                      <motion.form
+                        key={`reset-otp-${shakeKey}`}
+                        animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                        transition={{ duration: 0.34 }}
+                        onSubmit={handleVerifyResetOtp}
+                        className="space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2 px-0.5">
+                          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed min-w-0">
+                            Enter the 6-digit code sent to{' '}
+                            <span className="font-mono-meta text-[var(--text-primary)] break-all">
+                              {email}
+                            </span>
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.tick(480);
+                              setOtpCode('');
+                              setError('');
+                              setResetStep('email');
+                            }}
+                            className="shrink-0 text-[11px] text-[var(--accent-warm)] hover:opacity-80 transition-opacity cursor-pointer"
+                          >
+                            Change
+                          </button>
+                        </div>
+
+                        <OtpCodeInput value={otpCode} onChange={setOtpCode} disabled={loading} />
+
+                        <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] px-0.5">
+                          <span>Code expires in 10 minutes</span>
+                          <button
+                            type="button"
+                            disabled={cooldown > 0 || loading}
+                            onClick={() => void handleRequestOtp('reset')}
+                            className="hover:text-[var(--text-primary)] disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend code'}
+                          </button>
+                        </div>
+
+                        {error && (
+                          <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
+                            {error}
+                          </div>
+                        )}
+
+                        <motion.button
+                          whileTap={{ scale: 0.98 }}
+                          disabled={loading || otpCode.length !== 6}
+                          type="submit"
+                          className="w-full rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <span>{loading ? 'Verifying…' : 'Verify code'}</span>
                           <ArrowRight className="h-3.5 w-3.5" />
                         </motion.button>
-                      </div>
+                      </motion.form>
+                    )}
 
-                      {accountMode === 'register' && password.length > 0 && (
-                        <div className="flex items-center gap-1.5 pt-0.5">
-                          {[1, 2, 3].map((lvl) => (
-                            <div
-                              key={lvl}
-                              className={`h-1 flex-1 rounded-full transition-colors ${
-                                passwordStrength >= lvl
-                                  ? passwordStrength === 1
-                                    ? 'bg-rose-500'
-                                    : passwordStrength === 2
-                                      ? 'bg-amber-500'
-                                      : 'bg-emerald-500'
-                                  : 'bg-[var(--border-hairline)]'
-                              }`}
-                            />
-                          ))}
-                          <span className="text-[10px] font-mono-meta text-[var(--text-muted)] ml-1">
-                            {passwordStrength === 1
-                              ? 'Short'
-                              : passwordStrength === 2
-                                ? 'Good'
-                                : 'Strong'}
-                          </span>
-                        </div>
-                      )}
+                    {accountMode === 'reset' && resetStep === 'password' && (
+                      <motion.form
+                        key={`reset-password-${shakeKey}`}
+                        animate={error ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                        transition={{ duration: 0.34 }}
+                        onSubmit={handleResetPasswordSubmit}
+                        className="space-y-2.5"
+                      >
+                        <p className="text-[11px] text-[var(--text-muted)] leading-relaxed px-0.5">
+                          Email verified. Choose a new password to sign back in.
+                        </p>
 
-                      {error && (
-                        <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
-                          {error}
-                        </div>
-                      )}
-                    </motion.form>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoFocus
+                          autoComplete="new-password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="New password (6+ chars)"
+                          aria-label="New password"
+                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                        />
+
+                        {password.length > 0 && (
+                          <div className="flex items-center gap-1.5 pt-0.5 px-0.5">
+                            {[1, 2, 3].map((lvl) => (
+                              <div
+                                key={lvl}
+                                className={`h-1 flex-1 rounded-full transition-colors ${
+                                  passwordStrength >= lvl
+                                    ? passwordStrength === 1
+                                      ? 'bg-rose-500'
+                                      : passwordStrength === 2
+                                        ? 'bg-amber-500'
+                                        : 'bg-emerald-500'
+                                    : 'bg-[var(--border-hairline)]'
+                                }`}
+                              />
+                            ))}
+                            <span className="text-[10px] font-mono-meta text-[var(--text-muted)] ml-1">
+                              {passwordStrength === 1
+                                ? 'Short'
+                                : passwordStrength === 2
+                                  ? 'Good'
+                                  : 'Strong'}
+                            </span>
+                          </div>
+                        )}
+
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Confirm new password"
+                          aria-label="Confirm new password"
+                          className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/85 px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 outline-none focus:border-[var(--accent-warm)] transition-colors"
+                        />
+
+                        {error && (
+                          <div className="px-1 text-xs text-rose-600 dark:text-rose-400">
+                            {error}
+                          </div>
+                        )}
+
+                        <motion.button
+                          whileTap={{ scale: 0.98 }}
+                          disabled={loading}
+                          type="submit"
+                          className="w-full rounded-full bg-[var(--accent-ink)] text-[var(--accent-ink-fg)] px-4 py-2 text-xs font-semibold hover:opacity-92 transition-opacity disabled:opacity-60 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          <span>{loading ? 'Updating…' : 'Update password'}</span>
+                        </motion.button>
+                      </motion.form>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>

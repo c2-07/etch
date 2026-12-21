@@ -1,7 +1,8 @@
 export interface User {
   id: string;
   name: string;
-  username: string;
+  email: string;
+  has_password?: boolean;
   is_guest?: boolean;
   created_at: string;
 }

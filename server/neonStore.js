@@ -3,14 +3,38 @@ import crypto from 'node:crypto';
 import {
   decryptField,
   encryptField,
+  generateOtpCode,
+  hashEmailLookup,
+  hashOtpCode,
   hashPassword,
   hashSessionToken,
-  hashUsernameLookup,
+  normalizeEmail,
+  verifyOtpCode,
   verifyPassword,
 } from './crypto.js';
-import { MAX_USERNAME_LENGTH, isEmailLike, resolveUniqueUsername } from './username.js';
+import { sendOtpEmail } from './mailer.js';
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const OTP_COOLDOWN_MS = 30 * 1000; // 30 seconds
+const MAX_OTP_ATTEMPTS = 5;
+const RESET_TOKEN_TTL_MS = 15 * 60 * 1000; // 15 minutes
+
+function defaultNameFromEmail(email) {
+  const local = normalizeEmail(email).split('@')[0] || 'Etch User';
+  return local.slice(0, 48);
+}
+
+function hydrateUser(row) {
+  return {
+    id: row.id,
+    name: decryptField(row.name_enc, row.id),
+    email: decryptField(row.email_enc, row.id),
+    has_password: Boolean(row.password_hash),
+    is_guest: false,
+    created_at: toIso(row.created_at),
+  };
+}
 
 let sqlClient = null;
 let schemaReadyPromise = null;
@@ -28,79 +52,6 @@ function getSql() {
     sqlClient = neon(url);
   }
   return sqlClient;
-}
-
-async function migrateEmailsToUsernames(sql) {
-  const rows = await sql`
-    SELECT id, email_hash, email_enc, name_enc
-    FROM etch_users
-    ORDER BY created_at ASC, id ASC
-  `;
-  if (!rows.length) return;
-
-  const decoded = [];
-  const takenHashes = new Set();
-  const takenUsernames = new Set();
-
-  for (const row of rows) {
-    let identifier;
-    let name;
-    try {
-      identifier = decryptField(row.email_enc, row.id);
-      name = decryptField(row.name_enc, row.id);
-    } catch (err) {
-      console.error(`[Etch Migration] Could not decrypt user ${row.id}:`, err);
-      takenHashes.add(row.email_hash);
-      continue;
-    }
-
-    const normalized = String(identifier || '').trim().toLowerCase();
-    decoded.push({ row, identifier: normalized, name });
-
-    if (!isEmailLike(normalized)) {
-      takenUsernames.add(normalized);
-      takenHashes.add(row.email_hash);
-    }
-  }
-
-  for (const item of decoded) {
-    if (!isEmailLike(item.identifier)) continue;
-
-    let nextUsername = resolveUniqueUsername(item.identifier, takenUsernames);
-    let nextHash = hashUsernameLookup(nextUsername);
-
-    let suffixIdx = 2;
-    const base = nextUsername;
-    while (takenHashes.has(nextHash)) {
-      const suffix = `_${suffixIdx}`;
-      nextUsername = `${base.slice(0, MAX_USERNAME_LENGTH - suffix.length)}${suffix}`;
-      nextHash = hashUsernameLookup(nextUsername);
-      suffixIdx += 1;
-    }
-
-    const nextEmailEnc = encryptField(nextUsername, item.row.id);
-    const shouldUpdateName =
-      String(item.name || '').trim().toLowerCase() === item.identifier;
-    const nextNameEnc = shouldUpdateName
-      ? encryptField(nextUsername, item.row.id)
-      : item.row.name_enc;
-
-    try {
-      await sql`
-        UPDATE etch_users
-        SET email_hash = ${nextHash}, email_enc = ${nextEmailEnc}, name_enc = ${nextNameEnc}
-        WHERE id = ${item.row.id} AND email_hash = ${item.row.email_hash}
-      `;
-      takenUsernames.add(nextUsername);
-      takenHashes.add(nextHash);
-    } catch (err) {
-      if (err?.code === '23505') {
-        console.warn(`[Etch Migration] Concurrent username migration conflict for ${item.row.id}`);
-        continue;
-      }
-      throw err;
-    }
-  }
 }
 
 async function ensureSchema() {
@@ -146,10 +97,31 @@ async function ensureSchema() {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS etch_otps (
+          id TEXT PRIMARY KEY,
+          email_hash TEXT NOT NULL,
+          purpose TEXT NOT NULL CHECK(purpose IN ('signup', 'reset')),
+          code_hash TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          expires_at TIMESTAMPTZ NOT NULL,
+          consumed_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS etch_reset_tokens (
+          token_hash TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES etch_users(id) ON DELETE CASCADE,
+          expires_at TIMESTAMPTZ NOT NULL,
+          consumed_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
       await sql`CREATE INDEX IF NOT EXISTS idx_etch_sessions_user ON etch_sessions(user_id)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_etch_entries_user ON etch_entries(user_id, is_pinned DESC, created_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS idx_etch_incidents_entry ON etch_incidents(entry_id)`;
-      await migrateEmailsToUsernames(sql);
+      await sql`CREATE INDEX IF NOT EXISTS idx_etch_otps_lookup ON etch_otps(email_hash, purpose, created_at DESC)`;
     })().catch((err) => {
       schemaReadyPromise = null;
       throw err;
@@ -322,7 +294,7 @@ export const neonStore = {
     const tokenHash = hashSessionToken(token);
 
     const [row] = await sql`
-      SELECT u.id, u.name_enc, u.email_enc, u.created_at, s.expires_at
+      SELECT u.id, u.name_enc, u.email_enc, u.password_hash, u.created_at, s.expires_at
       FROM etch_sessions s
       JOIN etch_users u ON u.id = s.user_id
       WHERE s.token_hash = ${tokenHash}
@@ -334,13 +306,7 @@ export const neonStore = {
       return null;
     }
 
-    return {
-      id: row.id,
-      name: decryptField(row.name_enc, row.id),
-      username: decryptField(row.email_enc, row.id),
-      is_guest: false,
-      created_at: toIso(row.created_at),
-    };
+    return hydrateUser(row);
   },
 
   async deleteSessionToken(token) {
@@ -350,52 +316,189 @@ export const neonStore = {
     await sql`DELETE FROM etch_sessions WHERE token_hash = ${hashSessionToken(token)}`;
   },
 
-  async registerUser({ name, username, password }) {
+  async requestOtp({ email, purpose }) {
     await ensureSchema();
     const sql = getSql();
-    const usernameHash = hashUsernameLookup(username);
+    const normalized = normalizeEmail(email);
+    const emailHash = hashEmailLookup(normalized);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
 
-    const [existing] = await sql`
-      SELECT id FROM etch_users WHERE email_hash = ${usernameHash}
+    const [latest] = await sql`
+      SELECT created_at FROM etch_otps
+      WHERE email_hash = ${emailHash} AND purpose = ${purpose}
+      ORDER BY created_at DESC LIMIT 1
     `;
-    if (existing) {
-      const err = new Error('This username is already taken.');
+
+    if (latest && now - new Date(latest.created_at).getTime() < OTP_COOLDOWN_MS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((OTP_COOLDOWN_MS - (now - new Date(latest.created_at).getTime())) / 1000)
+      );
+      const err = new Error(`Please wait ${waitSec}s before requesting another code.`);
+      err.status = 429;
+      throw err;
+    }
+
+    const [existingUser] = await sql`
+      SELECT id, password_hash FROM etch_users WHERE email_hash = ${emailHash}
+    `;
+
+    if (purpose === 'signup' && existingUser && existingUser.password_hash) {
+      const err = new Error(
+        'An account with this email already exists. Please sign in or reset your password.'
+      );
       err.status = 409;
       throw err;
     }
 
-    const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
-    const now = new Date().toISOString();
-    const usernameEnc = encryptField(username, id);
-    const nameEnc = encryptField(name, id);
-    const passwordHash = hashPassword(password);
+    if (purpose === 'reset' && !existingUser) {
+      return { ok: true, expiresInSeconds: Math.floor(OTP_TTL_MS / 1000) };
+    }
+
+    const code = generateOtpCode();
+    const otpId = `otp_${crypto.randomUUID().slice(0, 12)}`;
+    const expiresIso = new Date(now + OTP_TTL_MS).toISOString();
+    const codeHash = hashOtpCode(normalized, purpose, code);
 
     await sql`
-      INSERT INTO etch_users (id, email_hash, email_enc, name_enc, password_hash, created_at)
-      VALUES (${id}, ${usernameHash}, ${usernameEnc}, ${nameEnc}, ${passwordHash}, ${now})
+      UPDATE etch_otps
+      SET consumed_at = ${nowIso}
+      WHERE email_hash = ${emailHash} AND purpose = ${purpose} AND consumed_at IS NULL
     `;
 
-    await seedStarterEntries(id);
-    const session = await createSession(id);
-    const stats = await getUserStats(id);
+    await sql`
+      INSERT INTO etch_otps (id, email_hash, purpose, code_hash, attempts, expires_at, created_at)
+      VALUES (${otpId}, ${emailHash}, ${purpose}, ${codeHash}, 0, ${expiresIso}, ${nowIso})
+    `;
 
-    return {
-      user: { id, name, username, is_guest: false, created_at: now },
-      stats,
-      session,
-    };
+    try {
+      await sendOtpEmail({ to: normalized, code, purpose });
+    } catch (err) {
+      await sql`DELETE FROM etch_otps WHERE id = ${otpId}`;
+      throw err;
+    }
+
+    return { ok: true, expiresInSeconds: Math.floor(OTP_TTL_MS / 1000) };
   },
 
-  async loginUser({ username, password }) {
+  async verifyOtp({ email, code, purpose }) {
     await ensureSchema();
     const sql = getSql();
-    const usernameHash = hashUsernameLookup(username);
+    const normalized = normalizeEmail(email);
+    const emailHash = hashEmailLookup(normalized);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    const [otpRow] = await sql`
+      SELECT * FROM etch_otps
+      WHERE email_hash = ${emailHash} AND purpose = ${purpose} AND consumed_at IS NULL
+      ORDER BY created_at DESC LIMIT 1
+    `;
+
+    if (!otpRow || new Date(otpRow.expires_at).getTime() < now) {
+      const err = new Error('This verification code has expired. Please request a new one.');
+      err.status = 400;
+      throw err;
+    }
+
+    if (Number(otpRow.attempts) >= MAX_OTP_ATTEMPTS) {
+      const err = new Error('Too many incorrect attempts. Please request a new code.');
+      err.status = 429;
+      throw err;
+    }
+
+    if (!verifyOtpCode(normalized, purpose, code, otpRow.code_hash)) {
+      const nextAttempts = Number(otpRow.attempts) + 1;
+      await sql`UPDATE etch_otps SET attempts = ${nextAttempts} WHERE id = ${otpRow.id}`;
+      const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
+      const err = new Error(
+        remaining > 0
+          ? `Invalid verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} left.`
+          : 'Too many incorrect attempts. Please request a new code.'
+      );
+      err.status = remaining > 0 ? 400 : 429;
+      throw err;
+    }
+
+    await sql`UPDATE etch_otps SET consumed_at = ${nowIso} WHERE id = ${otpRow.id}`;
+
+    if (purpose === 'signup') {
+      let [userRow] = await sql`
+        SELECT * FROM etch_users WHERE email_hash = ${emailHash}
+      `;
+      if (!userRow) {
+        const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
+        const name = defaultNameFromEmail(normalized);
+        await sql`
+          INSERT INTO etch_users (id, email_hash, email_enc, name_enc, password_hash, created_at)
+          VALUES (
+            ${id},
+            ${emailHash},
+            ${encryptField(normalized, id)},
+            ${encryptField(name, id)},
+            '',
+            ${nowIso}
+          )
+        `;
+        await seedStarterEntries(id);
+        [userRow] = await sql`SELECT * FROM etch_users WHERE id = ${id}`;
+      }
+
+      const session = await createSession(userRow.id);
+      const stats = await getUserStats(userRow.id);
+      return {
+        user: hydrateUser(userRow),
+        stats,
+        session,
+        needsPassword: !userRow.password_hash,
+      };
+    }
+
+    const [userRow] = await sql`
+      SELECT id FROM etch_users WHERE email_hash = ${emailHash}
+    `;
+    if (!userRow) {
+      const err = new Error('Account not found.');
+      err.status = 404;
+      throw err;
+    }
+
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashSessionToken(resetToken);
+    const expiresIso = new Date(now + RESET_TOKEN_TTL_MS).toISOString();
+    await sql`
+      INSERT INTO etch_reset_tokens (token_hash, user_id, expires_at, created_at)
+      VALUES (${tokenHash}, ${userRow.id}, ${expiresIso}, ${nowIso})
+    `;
+
+    return { ok: true, resetToken };
+  },
+
+  async loginUser({ email, password }) {
+    await ensureSchema();
+    const sql = getSql();
+    const normalized = normalizeEmail(email);
+    const emailHash = hashEmailLookup(normalized);
 
     const [row] = await sql`
-      SELECT * FROM etch_users WHERE email_hash = ${usernameHash}
+      SELECT * FROM etch_users WHERE email_hash = ${emailHash}
     `;
-    if (!row || !verifyPassword(password, row.password_hash)) {
-      const err = new Error('Invalid username or password.');
+    if (!row) {
+      const err = new Error('Invalid email or password.');
+      err.status = 401;
+      throw err;
+    }
+    if (!row.password_hash) {
+      const err = new Error(
+        'No password set yet. Verify your email with a 6-digit code to set your password.'
+      );
+      err.status = 409;
+      err.code = 'PASSWORD_NOT_SET';
+      throw err;
+    }
+    if (!verifyPassword(password, row.password_hash)) {
+      const err = new Error('Invalid email or password.');
       err.status = 401;
       throw err;
     }
@@ -404,13 +507,7 @@ export const neonStore = {
     const stats = await getUserStats(row.id);
 
     return {
-      user: {
-        id: row.id,
-        name: decryptField(row.name_enc, row.id),
-        username: decryptField(row.email_enc, row.id),
-        is_guest: false,
-        created_at: toIso(row.created_at),
-      },
+      user: hydrateUser(row),
       stats,
       session,
     };
@@ -418,38 +515,87 @@ export const neonStore = {
 
   getUserStats,
 
-  async updatePassword(userId, { currentPassword, newPassword, currentSessionToken }) {
+  async setInitialPassword(userId, { password, name }) {
     await ensureSchema();
     const sql = getSql();
 
-    const [row] = await sql`
-      SELECT id, password_hash FROM etch_users WHERE id = ${userId}
-    `;
+    const [row] = await sql`SELECT * FROM etch_users WHERE id = ${userId}`;
     if (!row) {
       const err = new Error('Account not found.');
       err.status = 404;
       throw err;
     }
-    if (!verifyPassword(currentPassword, row.password_hash)) {
-      const err = new Error('Current password is incorrect.');
-      err.status = 401;
+    if (row.password_hash) {
+      const err = new Error(
+        'Password is already set. Use password reset with a verification code to change it.'
+      );
+      err.status = 400;
       throw err;
     }
 
-    const nextHash = hashPassword(newPassword);
+    const nextNameEnc =
+      typeof name === 'string' && name.trim().length >= 2
+        ? encryptField(name.trim().slice(0, 64), userId)
+        : row.name_enc;
+
     await sql`
-      UPDATE etch_users SET password_hash = ${nextHash} WHERE id = ${userId}
+      UPDATE etch_users
+      SET password_hash = ${hashPassword(password)}, name_enc = ${nextNameEnc}
+      WHERE id = ${userId}
     `;
 
-    if (currentSessionToken) {
-      const currentTokenHash = hashSessionToken(currentSessionToken);
-      await sql`
-        DELETE FROM etch_sessions
-        WHERE user_id = ${userId} AND token_hash <> ${currentTokenHash}
-      `;
+    const [updated] = await sql`SELECT * FROM etch_users WHERE id = ${userId}`;
+    const stats = await getUserStats(userId);
+    return {
+      user: hydrateUser(updated),
+      stats,
+    };
+  },
+
+  async resetPasswordWithToken({ email, resetToken, newPassword }) {
+    await ensureSchema();
+    const sql = getSql();
+    const normalized = normalizeEmail(email);
+    const tokenHash = hashSessionToken(resetToken);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    const [tokenRow] = await sql`
+      SELECT rt.*, u.email_enc
+      FROM etch_reset_tokens rt
+      JOIN etch_users u ON u.id = rt.user_id
+      WHERE rt.token_hash = ${tokenHash}
+    `;
+
+    if (
+      !tokenRow ||
+      tokenRow.consumed_at ||
+      new Date(tokenRow.expires_at).getTime() < now ||
+      normalizeEmail(decryptField(tokenRow.email_enc, tokenRow.user_id)) !== normalized
+    ) {
+      const err = new Error('This password reset session has expired. Please verify a new code.');
+      err.status = 400;
+      throw err;
     }
 
-    return { ok: true };
+    await sql`
+      UPDATE etch_users SET password_hash = ${hashPassword(newPassword)}
+      WHERE id = ${tokenRow.user_id}
+    `;
+    await sql`
+      UPDATE etch_reset_tokens SET consumed_at = ${nowIso}
+      WHERE user_id = ${tokenRow.user_id} AND consumed_at IS NULL
+    `;
+    await sql`DELETE FROM etch_sessions WHERE user_id = ${tokenRow.user_id}`;
+
+    const [userRow] = await sql`SELECT * FROM etch_users WHERE id = ${tokenRow.user_id}`;
+    const session = await createSession(userRow.id);
+    const stats = await getUserStats(userRow.id);
+    return {
+      user: hydrateUser(userRow),
+      stats,
+      session,
+    };
   },
 
   async listEntries(userId) {

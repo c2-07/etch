@@ -4,6 +4,18 @@ import { localApi } from './localApi';
 type SessionMode = 'remote' | 'local';
 let activeMode: SessionMode = 'remote';
 
+export class ApiError extends Error {
+  code?: string;
+  status?: number;
+
+  constructor(message: string, opts?: { code?: string; status?: number }) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = opts?.code;
+    this.status = opts?.status;
+  }
+}
+
 async function remoteRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     credentials: 'include',
@@ -20,15 +32,21 @@ async function remoteRequest<T>(url: string, options: RequestInit = {}): Promise
     : {};
 
   if (!res.ok) {
-    throw new Error(
+    throw new ApiError(
       typeof data?.error === 'string' && data.error
         ? data.error
-        : 'Something went wrong. Please try again.'
+        : 'Something went wrong. Please try again.',
+      {
+        code: typeof data?.code === 'string' ? data.code : undefined,
+        status: res.status,
+      }
     );
   }
 
   return data as T;
 }
+
+export type OtpPurpose = 'signup' | 'reset';
 
 export const api = {
   async me(): Promise<{ user: User | null; stats?: UserStats }> {
@@ -53,12 +71,60 @@ export const api = {
     return { user: null };
   },
 
-  async register(payload: {
-    username: string;
+  async requestOtp(payload: {
+    email: string;
+    purpose: OtpPurpose;
+  }): Promise<{ ok: boolean; expiresInSeconds: number }> {
+    return remoteRequest<{ ok: boolean; expiresInSeconds: number }>('/api/auth/otp/request', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async verifySignupOtp(payload: {
+    email: string;
+    code: string;
+  }): Promise<{ user: User; stats: UserStats; needsPassword: boolean }> {
+    const res = await remoteRequest<{ user: User; stats: UserStats; needsPassword: boolean }>(
+      '/api/auth/otp/verify',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...payload, purpose: 'signup' }),
+      }
+    );
+    await localApi.logout().catch(() => {});
+    activeMode = 'remote';
+    return res;
+  },
+
+  async verifyResetOtp(payload: {
+    email: string;
+    code: string;
+  }): Promise<{ ok: boolean; resetToken: string }> {
+    return remoteRequest<{ ok: boolean; resetToken: string }>('/api/auth/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, purpose: 'reset' }),
+    });
+  },
+
+  async setInitialPassword(payload: {
     password: string;
     name?: string;
   }): Promise<{ user: User; stats: UserStats }> {
-    const res = await remoteRequest<{ user: User; stats: UserStats }>('/api/auth/register', {
+    const res = await remoteRequest<{ user: User; stats: UserStats }>('/api/auth/password/set', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    activeMode = 'remote';
+    return res;
+  },
+
+  async resetPassword(payload: {
+    email: string;
+    resetToken: string;
+    newPassword: string;
+  }): Promise<{ user: User; stats: UserStats }> {
+    const res = await remoteRequest<{ user: User; stats: UserStats }>('/api/auth/password/reset', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -68,7 +134,7 @@ export const api = {
   },
 
   async login(payload: {
-    username: string;
+    email: string;
     password: string;
   }): Promise<{ user: User; stats: UserStats }> {
     const res = await remoteRequest<{ user: User; stats: UserStats }>('/api/auth/login', {
@@ -95,14 +161,6 @@ export const api = {
     activeMode = 'remote';
     return { ok: true };
   },
-
-  changePassword: (payload: { currentPassword: string; newPassword: string }) =>
-    activeMode === 'local'
-      ? localApi.changePassword(payload)
-      : remoteRequest<{ ok: boolean }>('/api/auth/password', {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }),
 
   getEntries: () =>
     activeMode === 'local'

@@ -1,6 +1,35 @@
 import crypto from 'node:crypto';
 import { db, hashPassword, verifyPassword } from './db.js';
 import { createSession, deleteSession, getUserFromSession } from './auth.js';
+import {
+  generateOtpCode,
+  hashOtpCode,
+  hashSessionToken,
+  normalizeEmail,
+  verifyOtpCode,
+} from './crypto.js';
+import { sendOtpEmail } from './mailer.js';
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_COOLDOWN_MS = 30 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+const RESET_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+function defaultNameFromEmail(email) {
+  const local = normalizeEmail(email).split('@')[0] || 'Etch User';
+  return local.slice(0, 48);
+}
+
+function toPublicSqliteUser(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    has_password: Boolean(row.password_hash),
+    is_guest: row.email.endsWith('@local.etch'),
+    created_at: row.created_at,
+  };
+}
 
 function attachIncidents(entries) {
   if (!entries.length) return [];
@@ -94,47 +123,173 @@ export const sqliteStore = {
     deleteSession(token);
   },
 
-  async registerUser({ name, username, password }) {
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(username);
-    if (existing) {
-      const err = new Error('This username is already taken.');
+  async requestOtp({ email, purpose }) {
+    const normalized = normalizeEmail(email);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    const latest = db
+      .prepare(
+        `SELECT created_at FROM otps
+         WHERE email = ? AND purpose = ?
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(normalized, purpose);
+
+    if (latest && now - new Date(latest.created_at).getTime() < OTP_COOLDOWN_MS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil((OTP_COOLDOWN_MS - (now - new Date(latest.created_at).getTime())) / 1000)
+      );
+      const err = new Error(`Please wait ${waitSec}s before requesting another code.`);
+      err.status = 429;
+      throw err;
+    }
+
+    const existingUser = db
+      .prepare('SELECT id, password_hash FROM users WHERE email = ?')
+      .get(normalized);
+
+    if (purpose === 'signup' && existingUser && existingUser.password_hash) {
+      const err = new Error(
+        'An account with this email already exists. Please sign in or reset your password.'
+      );
       err.status = 409;
       throw err;
     }
 
-    const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
-    const now = new Date().toISOString();
+    if (purpose === 'reset' && !existingUser) {
+      return { ok: true, expiresInSeconds: Math.floor(OTP_TTL_MS / 1000) };
+    }
+
+    const code = generateOtpCode();
+    const otpId = `otp_${crypto.randomUUID().slice(0, 12)}`;
+    const expiresIso = new Date(now + OTP_TTL_MS).toISOString();
+    const codeHash = hashOtpCode(normalized, purpose, code);
+
     db.prepare(
-      'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
-    ).run(id, name, username, hashPassword(password), now);
+      `UPDATE otps SET consumed_at = ? WHERE email = ? AND purpose = ? AND consumed_at IS NULL`
+    ).run(nowIso, normalized, purpose);
 
-    seedStarterEntriesSync(id);
-    const session = createSession(id);
+    db.prepare(
+      `INSERT INTO otps (id, email, purpose, code_hash, attempts, expires_at, created_at)
+       VALUES (?, ?, ?, ?, 0, ?, ?)`
+    ).run(otpId, normalized, purpose, codeHash, expiresIso, nowIso);
 
-    return {
-      user: { id, name, username, is_guest: false, created_at: now },
-      stats: getUserStatsSync(id),
-      session,
-    };
+    try {
+      await sendOtpEmail({ to: normalized, code, purpose });
+    } catch (err) {
+      db.prepare('DELETE FROM otps WHERE id = ?').run(otpId);
+      throw err;
+    }
+
+    return { ok: true, expiresInSeconds: Math.floor(OTP_TTL_MS / 1000) };
   },
 
-  async loginUser({ username, password }) {
-    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(username);
-    if (!row || !verifyPassword(password, row.password_hash)) {
-      const err = new Error('Invalid username or password.');
+  async verifyOtp({ email, code, purpose }) {
+    const normalized = normalizeEmail(email);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    const otpRow = db
+      .prepare(
+        `SELECT * FROM otps
+         WHERE email = ? AND purpose = ? AND consumed_at IS NULL
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(normalized, purpose);
+
+    if (!otpRow || new Date(otpRow.expires_at).getTime() < now) {
+      const err = new Error('This verification code has expired. Please request a new one.');
+      err.status = 400;
+      throw err;
+    }
+
+    if (Number(otpRow.attempts) >= MAX_OTP_ATTEMPTS) {
+      const err = new Error('Too many incorrect attempts. Please request a new code.');
+      err.status = 429;
+      throw err;
+    }
+
+    if (!verifyOtpCode(normalized, purpose, code, otpRow.code_hash)) {
+      const nextAttempts = Number(otpRow.attempts) + 1;
+      db.prepare('UPDATE otps SET attempts = ? WHERE id = ?').run(nextAttempts, otpRow.id);
+      const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
+      const err = new Error(
+        remaining > 0
+          ? `Invalid verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} left.`
+          : 'Too many incorrect attempts. Please request a new code.'
+      );
+      err.status = remaining > 0 ? 400 : 429;
+      throw err;
+    }
+
+    db.prepare('UPDATE otps SET consumed_at = ? WHERE id = ?').run(nowIso, otpRow.id);
+
+    if (purpose === 'signup') {
+      let userRow = db.prepare('SELECT * FROM users WHERE email = ?').get(normalized);
+      if (!userRow) {
+        const id = `usr_${crypto.randomUUID().slice(0, 12)}`;
+        const name = defaultNameFromEmail(normalized);
+        db.prepare(
+          'INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+        ).run(id, name, normalized, '', nowIso);
+        seedStarterEntriesSync(id);
+        userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+      }
+
+      const session = createSession(userRow.id);
+      return {
+        user: toPublicSqliteUser(userRow),
+        stats: getUserStatsSync(userRow.id),
+        session,
+        needsPassword: !userRow.password_hash,
+      };
+    }
+
+    const userRow = db.prepare('SELECT id FROM users WHERE email = ?').get(normalized);
+    if (!userRow) {
+      const err = new Error('Account not found.');
+      err.status = 404;
+      throw err;
+    }
+
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = hashSessionToken(resetToken);
+    const expiresIso = new Date(now + RESET_TOKEN_TTL_MS).toISOString();
+    db.prepare(
+      `INSERT INTO reset_tokens (token_hash, user_id, expires_at, created_at)
+       VALUES (?, ?, ?, ?)`
+    ).run(tokenHash, userRow.id, expiresIso, nowIso);
+
+    return { ok: true, resetToken };
+  },
+
+  async loginUser({ email, password }) {
+    const normalized = normalizeEmail(email);
+    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(normalized);
+    if (!row) {
+      const err = new Error('Invalid email or password.');
+      err.status = 401;
+      throw err;
+    }
+    if (!row.password_hash) {
+      const err = new Error(
+        'No password set yet. Verify your email with a 6-digit code to set your password.'
+      );
+      err.status = 409;
+      err.code = 'PASSWORD_NOT_SET';
+      throw err;
+    }
+    if (!verifyPassword(password, row.password_hash)) {
+      const err = new Error('Invalid email or password.');
       err.status = 401;
       throw err;
     }
 
     const session = createSession(row.id);
     return {
-      user: {
-        id: row.id,
-        name: row.name,
-        username: row.email,
-        is_guest: false,
-        created_at: row.created_at,
-      },
+      user: toPublicSqliteUser(row),
       stats: getUserStatsSync(row.id),
       session,
     };
@@ -144,32 +299,79 @@ export const sqliteStore = {
     return getUserStatsSync(userId);
   },
 
-  async updatePassword(userId, { currentPassword, newPassword, currentSessionToken }) {
-    const row = db.prepare('SELECT id, password_hash FROM users WHERE id = ?').get(userId);
+  async setInitialPassword(userId, { password, name }) {
+    const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
     if (!row) {
       const err = new Error('Account not found.');
       err.status = 404;
       throw err;
     }
-    if (!verifyPassword(currentPassword, row.password_hash)) {
-      const err = new Error('Current password is incorrect.');
-      err.status = 401;
+    if (row.password_hash) {
+      const err = new Error(
+        'Password is already set. Use password reset with a verification code to change it.'
+      );
+      err.status = 400;
+      throw err;
+    }
+
+    const nextName =
+      typeof name === 'string' && name.trim().length >= 2 ? name.trim().slice(0, 64) : row.name;
+
+    db.prepare('UPDATE users SET password_hash = ?, name = ? WHERE id = ?').run(
+      hashPassword(password),
+      nextName,
+      userId
+    );
+
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+    return {
+      user: toPublicSqliteUser(updated),
+      stats: getUserStatsSync(userId),
+    };
+  },
+
+  async resetPasswordWithToken({ email, resetToken, newPassword }) {
+    const normalized = normalizeEmail(email);
+    const tokenHash = hashSessionToken(resetToken);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    const tokenRow = db
+      .prepare(
+        `SELECT rt.*, u.email
+         FROM reset_tokens rt
+         JOIN users u ON u.id = rt.user_id
+         WHERE rt.token_hash = ?`
+      )
+      .get(tokenHash);
+
+    if (
+      !tokenRow ||
+      tokenRow.consumed_at ||
+      new Date(tokenRow.expires_at).getTime() < now ||
+      normalizeEmail(tokenRow.email) !== normalized
+    ) {
+      const err = new Error('This password reset session has expired. Please verify a new code.');
+      err.status = 400;
       throw err;
     }
 
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(
       hashPassword(newPassword),
-      userId
+      tokenRow.user_id
     );
+    db.prepare(
+      'UPDATE reset_tokens SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL'
+    ).run(nowIso, tokenRow.user_id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(tokenRow.user_id);
 
-    if (currentSessionToken) {
-      db.prepare('DELETE FROM sessions WHERE user_id = ? AND token <> ?').run(
-        userId,
-        currentSessionToken
-      );
-    }
-
-    return { ok: true };
+    const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(tokenRow.user_id);
+    const session = createSession(userRow.id);
+    return {
+      user: toPublicSqliteUser(userRow),
+      stats: getUserStatsSync(userRow.id),
+      session,
+    };
   },
 
   async listEntries(userId) {

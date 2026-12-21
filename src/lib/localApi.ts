@@ -3,7 +3,7 @@ import type { Entry, Incident, User, UserStats } from '../types';
 const STORAGE_KEY = 'etch_local_db_v1';
 
 interface StoredUser extends User {
-  email?: string;
+  username?: string;
   passwordHash: string;
 }
 
@@ -52,95 +52,16 @@ async function verifySecret(secret: string, stored: string): Promise<boolean> {
   return computed === stored;
 }
 
-const MAX_USERNAME_LENGTH = 32;
-
-function isEmailLike(value: string): boolean {
-  const s = value.trim().toLowerCase();
-  return s.includes('@') && !s.endsWith('@local.etch');
-}
-
-function emailToUsername(raw: string): string {
-  const normalized = raw.trim().toLowerCase();
-  const atIdx = normalized.indexOf('@');
-  const local = atIdx >= 0 ? normalized.slice(0, atIdx) : normalized;
-
-  let cleaned = local
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, MAX_USERNAME_LENGTH);
-
-  if (cleaned.length === 0) {
-    cleaned = 'user';
-  } else if (cleaned.length < 2) {
-    cleaned = `${cleaned}_1`;
-  }
-  return cleaned;
-}
-
-function resolveUniqueUsername(raw: string, taken: Set<string>): string {
-  const base = emailToUsername(raw);
-  if (!taken.has(base)) return base;
-
-  let n = 2;
-  while (true) {
-    const suffix = `_${n}`;
-    const candidate = `${base.slice(0, MAX_USERNAME_LENGTH - suffix.length)}${suffix}`;
-    if (!taken.has(candidate)) return candidate;
-    n += 1;
-  }
-}
-
-function migrateLocalUsers(users: StoredUser[]): { users: StoredUser[]; changed: boolean } {
-  const taken = new Set<string>();
-  for (const u of users) {
-    const raw = (u.username || u.email || '').trim().toLowerCase();
-    if (raw && !isEmailLike(raw)) {
-      taken.add(raw);
-    }
-  }
-
-  let changed = false;
-  const nextUsers = users.map((u) => {
-    const raw = (u.username || u.email || '').trim().toLowerCase();
-    if (!isEmailLike(raw)) {
-      if (u.email !== undefined) {
-        changed = true;
-        const { email: _ignored, ...rest } = u;
-        return rest;
-      }
-      return u;
-    }
-
-    changed = true;
-    const nextUsername = resolveUniqueUsername(raw, taken);
-    taken.add(nextUsername);
-    const nextName = u.name.trim().toLowerCase() === raw ? nextUsername : u.name;
-    const { email: _ignored, ...rest } = u;
-    return {
-      ...rest,
-      username: nextUsername,
-      name: nextName,
-    };
-  });
-
-  return { users: nextUsers, changed };
-}
-
 function readStore(): LocalStore {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return memoryStore;
     const parsed = JSON.parse(raw) as Partial<LocalStore>;
-    const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
-    const migrated = migrateLocalUsers(rawUsers);
     memoryStore = {
-      users: migrated.users,
+      users: Array.isArray(parsed.users) ? parsed.users : [],
       currentUserId: typeof parsed.currentUserId === 'string' ? parsed.currentUserId : null,
       entries: Array.isArray(parsed.entries) ? parsed.entries : [],
     };
-    if (migrated.changed) {
-      writeStore(memoryStore);
-    }
     return memoryStore;
   } catch {
     return memoryStore;
@@ -160,7 +81,8 @@ function toPublicUser(u: StoredUser): User {
   return {
     id: u.id,
     name: u.name,
-    username: u.username || u.email || u.name,
+    email: u.email || u.username || u.name,
+    has_password: Boolean(u.passwordHash),
     is_guest: u.is_guest,
     created_at: u.created_at,
   };
@@ -252,31 +174,27 @@ export const localApi = {
   },
 
   async register(payload: {
-    username: string;
+    name: string;
+    email: string;
     password: string;
-    name?: string;
   }): Promise<{ user: User; stats: UserStats }> {
-    const rawUsername = payload.username.trim();
-    const username = rawUsername.toLowerCase();
-    const name = (payload.name || rawUsername).trim();
+    const name = payload.name.trim();
+    const email = payload.email.trim().toLowerCase();
     const password = payload.password;
 
-    if (username.length < 2) {
-      throw new Error('Please enter a username (at least 2 characters).');
+    if (name.length < 2) {
+      throw new Error('Please enter your name (at least 2 characters).');
     }
-    if (username.length > 32) {
-      throw new Error('Username must be 32 characters or fewer.');
-    }
-    if (!/^[a-z0-9._-]+$/.test(username)) {
-      throw new Error('Username can only contain letters, numbers, dots, hyphens, and underscores.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new Error('Please enter a valid email address.');
     }
     if (password.length < 6) {
       throw new Error('Password must be at least 6 characters.');
     }
 
     const store = readStore();
-    if (store.users.some((u) => (u.username || u.email || '').toLowerCase() === username)) {
-      throw new Error('This username is already taken.');
+    if (store.users.some((u) => (u.email || '').toLowerCase() === email)) {
+      throw new Error('An account with this email already exists.');
     }
 
     const id = makeId('usr');
@@ -285,7 +203,7 @@ export const localApi = {
     const newUser: StoredUser = {
       id,
       name,
-      username,
+      email,
       is_guest: false,
       created_at: now,
       passwordHash,
@@ -300,16 +218,14 @@ export const localApi = {
   },
 
   async login(payload: {
-    username: string;
+    email: string;
     password: string;
   }): Promise<{ user: User; stats: UserStats }> {
-    const username = payload.username.trim().toLowerCase();
+    const email = payload.email.trim().toLowerCase();
     const store = readStore();
-    const found = store.users.find(
-      (u) => (u.username || u.email || '').toLowerCase() === username
-    );
+    const found = store.users.find((u) => (u.email || '').toLowerCase() === email);
     if (!found || !(await verifySecret(payload.password, found.passwordHash))) {
-      throw new Error('Invalid username or password.');
+      throw new Error('Invalid email or password.');
     }
     store.currentUserId = found.id;
     writeStore(store);
@@ -328,7 +244,7 @@ export const localApi = {
     const newUser: StoredUser = {
       id,
       name,
-      username: `guest_${id}`,
+      email: `guest_${id}@local.etch`,
       is_guest: true,
       created_at: now,
       passwordHash: '',

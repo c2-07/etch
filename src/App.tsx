@@ -20,6 +20,7 @@ import { PinnedSwipeDeck } from './components/PinnedSwipeDeck';
 import { EntryCard } from './components/EntryCard';
 import { ComposerModal } from './components/ComposerModal';
 import { ResetPasswordModal } from './components/ResetPasswordModal';
+import { SetPasswordGate } from './components/SetPasswordGate';
 import { SignatureFooter } from './components/SignatureFooter';
 import { QuillMark } from './components/QuillMark';
 import { GitHubLink } from './components/GitHubLink';
@@ -133,7 +134,9 @@ export function App() {
         if (res.user) {
           setUser(res.user);
           if (res.stats) setStats(res.stats);
-          await loadVault();
+          if (res.user.is_guest || res.user.has_password !== false) {
+            await loadVault();
+          }
         }
       })
       .catch(() => {})
@@ -142,7 +145,7 @@ export function App() {
 
   // Global keyboard shortcuts: N for composer, / to focus search
   useEffect(() => {
-    if (!user) return;
+    if (!user || (!user.is_guest && user.has_password === false)) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable) {
@@ -324,6 +327,24 @@ export function App() {
     );
   }
 
+  if (!user.is_guest && user.has_password === false) {
+    return (
+      <SetPasswordGate
+        user={user}
+        dark={dark}
+        onToggleTheme={toggleTheme}
+        onCompleted={async (nextUser, nextStats) => {
+          setUser(nextUser);
+          setStats(nextStats);
+          setActiveTab('home');
+          await loadVault();
+          showToast('Password set.');
+        }}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   const navItems: { id: Tab; label: string; icon: React.ReactNode; count?: number }[] = [
     {
       id: 'home',
@@ -375,7 +396,7 @@ export function App() {
                   setPasswordModalOpen(true);
                 }}
                 className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-                title={`Reset password (@${user.username})`}
+                title={`Reset password (${user.email})`}
                 aria-label="Reset password"
               >
                 <KeyRound className="h-4 w-4" />
@@ -386,7 +407,7 @@ export function App() {
               type="button"
               onClick={handleLogout}
               className="h-8 w-8 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
-              title={`Sign out (${user.is_guest ? user.name : `@${user.username}`})`}
+              title={`Sign out (${user.is_guest ? user.name : user.email})`}
               aria-label="Sign out"
             >
               <LogOut className="h-4 w-4" />
@@ -606,9 +627,13 @@ export function App() {
       {!user.is_guest && (
         <ResetPasswordModal
           open={passwordModalOpen}
-          username={user.username}
+          email={user.email}
           onClose={() => setPasswordModalOpen(false)}
-          onSuccess={() => showToast('Password updated.')}
+          onSuccess={(nextUser, nextStats) => {
+            setUser(nextUser);
+            setStats(nextStats);
+            showToast('Password updated.');
+          }}
         />
       )}
 
